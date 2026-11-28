@@ -58,12 +58,13 @@
   }
   playbackSession(typeof navigator !== 'undefined' ? navigator : null);
   // 마이크를 쓰면 아이폰이 소리를 '통화용'(수화기)으로 돌려놓고 안 돌려줌.
-  // 값이 이미 'playback'이면 다시 넣어도 아무 일도 안 일어나서, 마이크 켤 때 녹음용으로 바꿨다가 끝나면 되돌림
+  // 값이 이미 'playback'이면 다시 넣어도 아무 일도 안 일어나서, 마이크 켤 때 'auto'(아이폰이 알아서)로 풀었다가 끝나면 되돌림.
+  // (마이크 켤 때 'play-and-record'로 직접 정하면 두 번째부터 인식이 안 됐음)
   function micSession(nav, on) {
     try {
       const s = nav && nav.audioSession; if (!s) return false;
-      if (on) s.type = 'play-and-record';
-      else { s.type = 'auto'; s.type = 'playback'; }
+      if (on) s.type = 'auto';
+      else { if (s.type === 'playback') s.type = 'auto'; s.type = 'playback'; }
       return true;
     } catch (e) { return false; }
   }

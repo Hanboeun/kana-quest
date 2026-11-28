@@ -68,13 +68,26 @@
   }
 
   const str = (v) => (v == null ? '' : String(v)).trim();
+  const HANGUL = /[가-힣ㄱ-ㆎ]/;
   function cleanTurn(o) {
     o = o && typeof o === 'object' ? o : {};
+    // 대답 예시·고친 문장은 일본어여야 함. 한글이 섞이면(이태원 클라쓰 등) 버림
+    const sample = HANGUL.test(str(o.sample)) ? '' : str(o.sample);
     return {
       grade: XP[o.grade] ? o.grade : 'close',
-      fixed: str(o.fixed), tip: str(o.tip), next: str(o.next), nextKo: str(o.nextKo), nextRead: str(o.nextRead),
-      sample: str(o.sample), sampleKo: str(o.sampleKo), sampleRead: str(o.sampleRead),
+      fixed: HANGUL.test(str(o.fixed)) ? '' : str(o.fixed), tip: str(o.tip), next: str(o.next), nextKo: str(o.nextKo), nextRead: str(o.nextRead),
+      sample, sampleKo: sample ? str(o.sampleKo) : '', sampleRead: sample ? str(o.sampleRead) : '',
     };
+  }
+  // 같은 말을 글자만 다르게 쓴 건지 (히라가나/가타카나/한글 발음). 그러면 '고친 문장'을 안 보여줌
+  function soundKey(s) {
+    s = String(s || '');
+    const k = HANGUL.test(s) ? s : hangul(s);
+    return k.replace(/[\s.,!?。、！？「」-]/g, '');
+  }
+  function sameAnswer(a, b) {
+    const ka = soundKey(a), kb = soundKey(b);
+    return !!ka && ka === kb;
   }
 
   // ---- 일본어 발음을 한글로 (힌트용). 히라가나·가타카나만 있는 문장만, 한자가 있으면 '' ----
@@ -131,11 +144,12 @@
       '- 役になりきって、相手の答えに自然に反応してから次の質問をする(反応も質問もnextに入れる。2文以内)。',
       '- grade: 意味も文法も自然=perfect、通じるが少し不自然・小さな間違い=ok、意味は近いが間違いが目立つ=close、通じない・韓国語や無回答=wrong。マイクの聞き取りなので、漢字やひらがなの表記ちがい・句読点は減点しない。',
       '- fixed: 学習者の答えを自然な日本語に直した文(ひらがな・カタカナだけ)。正しければそのまま。',
-      '- tip: 韓国語で一文、やさしく具体的に(どこがどう違うか)。完璧ならほめる。',
-      '- nextKo: nextの韓国語訳。sample: nextへの答えの例(ひらがな・カタカナ、短く)。sampleKo: その韓国語訳。',
+      '- 学習者の答えはハングルで書かれていることがある(音声入力で日本語の音がハングルになる。例: 오모시로이 = おもしろい)。その場合は日本語の発音として読んで採点する。音が正しければ表記のちがいは減点しない。',
+      '- tip: 韓国語で一文、やさしく具体的に(どこがどう違うか)。完璧ならほめる。同じ言葉を「AではなくA」のように言わない。音がちがう時だけ、学習者の言った音と正しい音をハングルで並べ、日本語も添える(例: 「오모시초이」가 아니라「오모시로이(おもしろい)」예요)。',
+      '- nextKo: nextの韓国語訳。sample: nextへの答えの例(ひらがな・カタカナだけ、短く。ハングルは絶対に使わない。韓国の地名・料理・ドラマ名もカタカナで。例: キムチチゲ、ソウル、イテウォンクラス)。sampleKo: その韓国語訳。',
       '- nextRead・sampleRead: nextとsampleの日本語の発音をハングルで書いたもの(意味ではなく音)。単語の区切りはスペース、長音は「-」、っは次の子音のパッチム(ㅅ)、んは「ㄴ」パッチム。例: いらっしゃいませ→이랏샤이마세、ラーメン を ください→라-멘 오 쿠다사이、おちゃ→오챠、きって→킷테。',
     ].join('\n');
   }
 
-  GQ.talk = { hangul, TOPICS, byId, daily, xpFor, finish, doneToday, cleanTurn, systemFor, TURNS, GRADE_MARK };
+  GQ.talk = { hangul, sameAnswer, TOPICS, byId, daily, xpFor, finish, doneToday, cleanTurn, systemFor, TURNS, GRADE_MARK };
 })();

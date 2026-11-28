@@ -3,9 +3,11 @@
   const V = '13.4.0';
   // 3.5-flash + 생각 최소 ≈ 3초. (flash-latest는 생각이 길어 수십 초~몇 분이라 대화용으로 못 씀)
   // 안 되면 가벼운 모델로 한 번 더
+  // 무료 한도: 3.5-flash는 하루 20번뿐이라 맨 뒤로. lite가 가장 빠름(약 1.6초)
   const MODELS = [
-    { model: 'gemini-3.5-flash', thinking: { thinkingLevel: 'MINIMAL' } },
     { model: 'gemini-flash-lite-latest', thinking: null },
+    { model: 'gemini-3-flash-preview', thinking: { thinkingLevel: 'MINIMAL' } },
+    { model: 'gemini-3.5-flash', thinking: { thinkingLevel: 'MINIMAL' } },
   ];
   const MODEL = MODELS[0].model;
   let modP = null;
