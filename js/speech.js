@@ -353,6 +353,7 @@
       if (opts.delay) pendingT = setTimeout(play, opts.delay); else play();
     });
   }
+  let lastRec = null;
   // 반드시 버튼 클릭 안에서 바로 호출 (await 없이)
   // onReady: 아이폰이 실제로 듣기 시작한 순간 (그때 "지금 말하세요" 표시)
   function listen(accept, onPartial, onReady, maxMs) {
@@ -360,7 +361,7 @@
       let heard = '', settled = false;
       // 틀어 둔 소리(대화 목소리·깨우기용 무음)가 있으면 멈추고 듣기 시작 (겹치면 아이폰 인식이 안 됨)
       try { if (mediaEl && !mediaEl.paused) mediaEl.pause(); } catch (e) {}
-      micSession(navigator, true);
+      // (듣기 시작하는 순간 소리 모드를 바꾸면 아이폰이 인식을 'aborted'로 취소함 → 시작할 땐 건드리지 않음)
       const done = (h, err) => {
         if (settled) return; settled = true;
         micSession(navigator, false); setTimeout(() => micSession(navigator, false), 400); // 인식이 완전히 끝난 뒤 한 번 더
@@ -382,8 +383,12 @@
       }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) { clearTimeout(timer); asrBroken = true; return done('', 'unavailable'); }
-      try {
-        const rec = new SR();
+      const t0 = Date.now();
+      let retried = false;
+      const startRec = () => {
+        // 앞의 인식이 아직 살아 있으면 정리 (아이폰은 두 개가 겹치면 새 것을 취소함)
+        if (lastRec) { try { lastRec.onend = lastRec.onerror = lastRec.onresult = null; lastRec.abort(); } catch (e) {} lastRec = null; }
+        const rec = new SR(); lastRec = rec;
         rec.lang = 'ja-JP'; rec.interimResults = true; rec.maxAlternatives = 5; rec.continuous = false;
         rec.onresult = (ev) => {
           const alts = [];
@@ -397,11 +402,21 @@
         let readyFired = false;
         const ready = () => { if (!readyFired) { readyFired = true; onReady && onReady(); } };
         rec.onaudiostart = ready;
-        rec.onerror = (ev) => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') asrBroken = true; clearTimeout(timer); done(heard, ev.error); };
-        rec.onend = () => { clearTimeout(timer); done(heard); };
+        rec.onerror = (ev) => {
+          // 시작하자마자 취소되면(아이폰 두 번째 인식) 한 번만 새로 다시 시작
+          if (ev.error === 'aborted' && !retried && !heard && Date.now() - t0 < 2500) {
+            retried = true; rec.onend = null; lastRec = null;
+            setTimeout(() => { try { startRec(); } catch (e) { clearTimeout(timer); done('', 'aborted'); } }, 250);
+            return;
+          }
+          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') asrBroken = true;
+          clearTimeout(timer); done(heard, ev.error);
+        };
+        rec.onend = () => { if (lastRec === rec) lastRec = null; clearTimeout(timer); done(heard); };
         stop = () => { try { rec.stop(); } catch (e) { done(heard); } };
         rec.start();
-      } catch (e) { clearTimeout(timer); asrBroken = true; done('', 'error'); }
+      };
+      try { startRec(); } catch (e) { clearTimeout(timer); asrBroken = true; done('', 'error'); }
     });
   }
   // 진단: 아이폰에서 소리가 어디서 막히는지 화면에 보여주기 위한 것 (버튼 클릭 안에서 호출)

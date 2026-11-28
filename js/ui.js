@@ -2,7 +2,7 @@
 (function () {
   const D = GQ.data;
   const SCRIPT_BASE = document.currentScript && document.currentScript.src;
-  const APP_VERSION = '45';
+  const APP_VERSION = '46';
   const HOME_URL = 'https://nihongo-league.web.app/'; // 앱 주소 (예전: hanboeun.github.io/kana-quest)
   const OLD_HOST = location.hostname === 'hanboeun.github.io';
   const app = document.getElementById('app');
