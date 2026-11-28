@@ -15,7 +15,15 @@
     modP = (async () => {
       const appM = await import(base + 'firebase-app.js');
       const aiM = await import(base + 'firebase-ai.js');
-      const app = appM.getApps().find(a => a.name === 'talk') || appM.initializeApp(GQ.firebaseConfig, 'talk');
+      let app = appM.getApps().find(a => a.name === 'talk');
+      if (!app) {
+        app = appM.initializeApp(GQ.firebaseConfig, 'talk');
+        // 앱 확인: 이 사이트에서 온 요청이라는 증명(Fraud Defense = reCAPTCHA Enterprise, 화면엔 안 보임). 2027-01-21부터 필수
+        if (GQ.appCheckSiteKey) {
+          const acM = await import(base + 'firebase-app-check.js');
+          acM.initializeAppCheck(app, { provider: new acM.ReCaptchaEnterpriseProvider(GQ.appCheckSiteKey), isTokenAutoRefreshEnabled: true });
+        }
+      }
       return { aiM, ai: aiM.getAI(app, { backend: new aiM.GoogleAIBackend() }) };
     })().catch(e => { modP = null; throw e; });
     return modP;
@@ -46,7 +54,8 @@
     let turn = 0;
     async function send(text) {
       try {
-        const r = await withTimeout(chat.sendMessage(text), 20000);
+        // 다음 모델이 남아 있으면 8초만 기다리고 넘어감(느린 날 대비), 마지막 모델은 20초
+        const r = await withTimeout(chat.sendMessage(text), mi + 1 < MODELS.length ? 8000 : 20000);
         return GQ.talk.cleanTurn(JSON.parse(r.response.text()));
       } catch (e) {
         // 첫 모델이 늦거나 안 되면, 지금까지 대화를 그대로 들고 다음 모델로 바꿔서 한 번 더
