@@ -121,7 +121,12 @@
     if (!r.ok) throw new Error('azure voice ' + r.status);
     const j = await r.json();
     if (!j.audio) throw new Error('azure voice ' + (j.error || 'empty'));
-    const bin = atob(j.audio), pcm = new Int16Array(bin.length >> 1);
+    const bin = atob(j.audio);
+    if (j.type) { // mp3 (작아서 휴대폰에서 빨리 받음)
+      const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return { blob: new Blob([bytes], { type: j.type }) };
+    }
+    const pcm = new Int16Array(bin.length >> 1);
     for (let i = 0; i < pcm.length; i++) pcm[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) << 16 >> 16;
     return { pcm, rate: j.rate || 24000 };
   }
@@ -138,5 +143,32 @@
     voiceCache.set(text, p); p.catch(() => voiceCache.delete(text));
     return p;
   }
-  GQ.ai = { session, load, voice, MODEL };
+  // ---- 미리 준비: 홈 화면에 있는 동안 오늘의 대화 첫 질문과 그 목소리를 만들어 둠 → 누르면 바로 시작 ----
+  const pre = new Map(); // topicId → Promise<{ sess, first }>
+  function prefetch(topic) {
+    if (pre.has(topic.id)) return pre.get(topic.id);
+    const p = session(topic).then(s => s.start().then(first => {
+      voice(first.next).catch(() => {});
+      return { sess: s, first };
+    }));
+    pre.set(topic.id, p); p.catch(() => pre.delete(topic.id));
+    return p;
+  }
+  // 하나씩 차례로 (1분 한도에 안 걸리게)
+  let warming = null;
+  function prewarm(topics) {
+    if (warming) return warming;
+    warming = (async () => {
+      try { const { check } = await load(); if (check) await check(); } catch (e) { return; }
+      for (const t of topics || []) { try { await prefetch(t); } catch (e) { break; } }
+    })().finally(() => { warming = null; });
+    return warming;
+  }
+  // 준비된 게 있으면 꺼내 씀(한 번만). 없으면 새로
+  function begin(topic) {
+    const p = pre.get(topic.id); pre.delete(topic.id);
+    return p ? p.catch(() => fresh()) : fresh();
+    function fresh() { return session(topic).then(s => s.start().then(first => ({ sess: s, first }))); }
+  }
+  GQ.ai = { session, load, voice, prewarm, begin, MODEL };
 })();

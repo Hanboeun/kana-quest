@@ -259,28 +259,32 @@
     let b = pcm.length - 1; while (b > a && Math.abs(pcm[b]) < th) b--;
     return pcm.subarray(Math.max(0, a - Math.round(rate * 0.03)), Math.min(pcm.length, b + Math.round(rate * 0.15)));
   }
-  function playMedia(pcm, rate, my) {
+  // 소리 파일(blob: wav·mp3)을 <audio>로. maxMs 지나면 끝난 걸로 침
+  function playMedia(blob, maxMs, my) {
     const el = media();
-    pcm = trimPcm(pcm, rate);
     return new Promise((res, rej) => {
       if (el.__url) URL.revokeObjectURL(el.__url);
-      el.__url = URL.createObjectURL(wavBlob(pcm, rate));
+      el.__url = URL.createObjectURL(blob);
       el.src = el.__url; el.__busy = true;
       const done = () => { el.__busy = false; res(); };
       el.onended = done; el.onpause = done;
       const p = el.play();
       if (p && p.then) p.then(() => { if (my !== token) el.pause(); }, (e) => { el.__busy = false; rej(e); });
-      setTimeout(done, pcm.length / rate * 1000 + 1500);
+      setTimeout(done, maxMs);
     });
   }
   function playPcmLater(promise) {
     stop();
     const my = token;
-    return Promise.resolve(promise).then(({ pcm, rate }) => {
+    return Promise.resolve(promise).then(({ pcm, rate, blob }) => {
       if (my !== token) return;
       // 마이크를 쓰고 나면 아이폰이 '통화용' 소리로 바뀌어 있을 수 있어 매번 '음악 재생'으로 되돌림
       if (!micSession(navigator, false) && /iPhone|iPad|iPod/.test(navigator.userAgent)) silentLoop();
-      return playMedia(pcm, rate, my).catch(() => my === token && playWeb(pcm, rate));
+      if (blob) return playMedia(blob, 20000, my).catch(() => my === token && blob.arrayBuffer()
+        .then(ab => new Promise((ok, no) => { const c = audioCtx(); if (!c) return no(new Error('no audio')); c.decodeAudioData(ab, ok, no); }))
+        .then(buf => { const d = buf.getChannelData(0), p = new Int16Array(d.length); for (let i = 0; i < d.length; i++) p[i] = Math.max(-1, Math.min(1, d[i])) * 32767; return playWeb(p, buf.sampleRate); }));
+      pcm = trimPcm(pcm, rate);
+      return playMedia(wavBlob(pcm, rate), pcm.length / rate * 1000 + 1500, my).catch(() => my === token && playWeb(pcm, rate));
     }, (e) => { if (my !== token) return; throw e; }); // 이미 다른 소리로 넘어갔으면 실패도 조용히
   }
   // 미디어 재생이 막혔을 때만 Web Audio로
@@ -354,6 +358,8 @@
   function listen(accept, onPartial, onReady, maxMs) {
     return new Promise((resolve) => {
       let heard = '', settled = false;
+      // 틀어 둔 소리(대화 목소리·깨우기용 무음)가 있으면 멈추고 듣기 시작 (겹치면 아이폰 인식이 안 됨)
+      try { if (mediaEl && !mediaEl.paused) mediaEl.pause(); } catch (e) {}
       micSession(navigator, true);
       const done = (h, err) => {
         if (settled) return; settled = true;

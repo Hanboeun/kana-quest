@@ -2,7 +2,7 @@
 (function () {
   const D = GQ.data;
   const SCRIPT_BASE = document.currentScript && document.currentScript.src;
-  const APP_VERSION = '44';
+  const APP_VERSION = '45';
   const HOME_URL = 'https://nihongo-league.web.app/'; // 앱 주소 (예전: hanboeun.github.io/kana-quest)
   const OLD_HOST = location.hostname === 'hanboeun.github.io';
   const app = document.getElementById('app');
@@ -214,7 +214,16 @@
       <div class="talk-list">${list.map(t => { const d = done[t.id]; return `<button class="talk-topic ${d ? 'done' : ''}" data-talk="${t.id}">
         <span class="te">${t.emoji}</span><span class="tt"><b>${esc(t.ko)}</b><span class="sub">${CAT[t.cat]}${d ? ` · 끝! +${d.xp} XP` : ' · 질문 5개'}</span></span>${d ? '<span class="stamp">済</span>' : ''}</button>`; }).join('')}</div></section>`;
   }
-  function bindTalk(root) { root.querySelectorAll('[data-talk]').forEach(b => b.onclick = () => startTalk(b.dataset.talk)); }
+  function bindTalk(root) {
+    const btns = root.querySelectorAll('[data-talk]');
+    btns.forEach(b => b.onclick = () => startTalk(b.dataset.talk));
+    // 홈에 있는 동안 아직 안 한 대화의 첫 질문을 미리 만들어 둠 (누르면 바로 시작)
+    if (btns.length && GQ.ai && GQ.ai.prewarm) {
+      const done = GQ.talk.doneToday(state, now());
+      const todo = GQ.talk.daily(GQ.time.dayKey(now())).filter(t => !done[t.id]);
+      setTimeout(() => GQ.ai.prewarm(todo), 800);
+    }
+  }
 
   function startTalk(topicId) {
     const topic = GQ.talk.byId.get(topicId); if (!topic) return;
@@ -227,7 +236,8 @@
       <div class="s-body talk-body"><span class="badge">${topic.emoji} ${esc(topic.ko)}</span><div class="chat" id="chat"></div></div><div class="s-foot" id="tfoot"></div>`;
     const chat = root.querySelector('#chat'), foot = root.querySelector('#tfoot');
     // 화면을 만질 때마다 소리 재생기를 깨워 둠 → 나중에 AI 목소리가 무음 모드에서도 나옴
-    root.addEventListener('pointerdown', () => GQ.speech.unlockMedia(), true);
+    // (마이크 버튼은 빼기: 아이폰은 듣기 시작하는 순간 소리를 틀면 인식이 안 됨)
+    root.addEventListener('pointerdown', (e) => { if (!(e.target.closest && e.target.closest('#tmic'))) GQ.speech.unlockMedia(); }, true);
     GQ.speech.unlockMedia(); // 대화 시작 버튼을 누른 순간
     function quit() { GQ.speech.stop(); root.remove(); document.body.style.overflow = ''; render(); }
     root.querySelector('.x').onclick = () => {
@@ -320,7 +330,7 @@
       if (state.room) syncRoom().catch(() => {});
     }
     // 시작: AI 불러오기 → 첫 질문
-    call(() => GQ.ai.session(topic).then(s => { sess = s; return s.start(); }), askNext);
+    call(() => GQ.ai.begin(topic).then(b => { sess = b.sess; return b.first; }), askNext);
   }
 
   // ---------- 문제 화면 ----------
