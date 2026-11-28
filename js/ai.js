@@ -112,6 +112,19 @@
     for (let i = 0; i < pcm.length; i++) pcm[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) << 16 >> 16;
     return { pcm, rate };
   }
+  // Azure 나나미 목소리 (글자 레슨과 같은 목소리). 구글 Apps Script 중간 서버가 Azure 키를 숨기고 대신 부름.
+  // Apps Script는 따로 머리글을 못 받아서 text/plain 본문에 토큰을 같이 넣음 (그래야 CORS 사전 확인 없이 감)
+  async function azureVoice(text) {
+    const { check } = await load();
+    const token = check ? await check() : '';
+    const r = await withTimeout(fetch(GQ.voiceUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ text, token }) }), 15000);
+    if (!r.ok) throw new Error('azure voice ' + r.status);
+    const j = await r.json();
+    if (!j.audio) throw new Error('azure voice ' + (j.error || 'empty'));
+    const bin = atob(j.audio), pcm = new Int16Array(bin.length >> 1);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) << 16 >> 16;
+    return { pcm, rate: j.rate || 24000 };
+  }
   let voiceTurn = 0;
   function voice(text) {
     text = String(text || '').trim();
@@ -119,7 +132,9 @@
     if (voiceCache.has(text)) return voiceCache.get(text);
     const first = voiceTurn++ % VOICE_MODELS.length; // 한 모델 한도를 아끼려고 번갈아
     const order = [VOICE_MODELS[first], VOICE_MODELS[1 - first]];
-    const p = voiceOnce(order[0], text).catch(() => voiceOnce(order[1], text));
+    const gemini = () => voiceOnce(order[0], text).catch(() => voiceOnce(order[1], text));
+    // Azure 먼저(빠르고 넉넉함), 안 되면 Gemini 목소리(하루 20문장)
+    const p = GQ.voiceUrl ? azureVoice(text).catch(gemini) : gemini();
     voiceCache.set(text, p); p.catch(() => voiceCache.delete(text));
     return p;
   }
