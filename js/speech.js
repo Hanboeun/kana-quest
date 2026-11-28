@@ -375,7 +375,7 @@
       if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
       const src = ctx.createMediaStreamSource(stream);
       const proc = ctx.createScriptProcessor(4096, 1, 1);
-      const chunks = []; let spoke = false, quietSince = 0;
+      const chunks = []; let spoke = false, quietSince = 0, loud = 0;
       const t0 = Date.now();
       return await new Promise((resolve) => {
         const finish = () => {
@@ -392,7 +392,8 @@
           let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
           const rms = Math.sqrt(s / d.length), now = Date.now();
           ctl.onLevel && ctl.onLevel(rms);
-          if (rms > 0.02) { spoke = true; quietSince = 0; }
+          // 말소리로 치려면 0.25초 이상 소리가 나야 함 (탁 치는 소리·숨소리 하나로는 안 됨)
+          if (rms > 0.02) { loud += d.length / ctx.sampleRate; if (loud > 0.25) spoke = true; quietSince = 0; }
           else if (spoke) { if (!quietSince) quietSince = now; else if (now - quietSince > 1200) finish(); }
           if (now - t0 > (maxMs || 10000)) finish();
         };
@@ -406,8 +407,16 @@
   function toWav16k(chunks, rate) {
     let n = 0; chunks.forEach(c => n += c.length);
     const all = new Float32Array(n); let o = 0; chunks.forEach(c => { all.set(c, o); o += c.length; });
-    const ratio = rate / 16000, m = Math.floor(n / ratio), pcm = new Int16Array(m);
-    for (let i = 0; i < m; i++) { const v = all[Math.floor(i * ratio)]; pcm[i] = Math.max(-1, Math.min(1, v)) * 32767; }
+    // 줄일 때 사이 값들을 평균내서(잡음 줄이기), 가장 큰 소리를 0.9에 맞춤(작게 녹음돼도 AI가 잘 듣게)
+    const ratio = rate / 16000, m = Math.floor(n / ratio), out = new Float32Array(m);
+    let peak = 0;
+    for (let i = 0; i < m; i++) {
+      const a = Math.floor(i * ratio), b = Math.max(a + 1, Math.floor((i + 1) * ratio));
+      let s = 0; for (let j = a; j < b && j < n; j++) s += all[j];
+      const v = s / (b - a); out[i] = v; const av = v < 0 ? -v : v; if (av > peak) peak = av;
+    }
+    const gain = peak > 0.005 ? Math.min(20, 0.9 / peak) : 1, pcm = new Int16Array(m);
+    for (let i = 0; i < m; i++) pcm[i] = Math.max(-1, Math.min(1, out[i] * gain)) * 32767;
     return wavBlob(pcm, 16000);
   }
 

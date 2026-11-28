@@ -148,15 +148,23 @@
   async function transcribe(wav, hint) {
     const { aiM, ai } = await load();
     const data = await blobB64(wav);
-    const prompt = '日本語を勉強中の韓国人がこの質問に答えています: 「' + (hint || '') + '」\n'
-      + '録音を聞いて、言った日本語をそのまま書き取ってください。ひらがなとカタカナだけ(漢字なし)、文節の間にだけ半角スペース(例: ふくろ は いりません / はい おねがいします。ます・ません・です は前の語にくっつける)。'
+    // 질문은 알려주지 않음: 알려주면 잘 안 들릴 때 질문을 그대로 적어 버림
+    const prompt = '日本語を勉強中の韓国人の短い発話の録音です。\n'
+      + '録音を聞いて、本当に聞こえた音だけをそのまま書き取ってください。聞き取れない部分を推測で補わない。まったく聞き取れなければ「?」だけを出力。'
+      + 'ひらがなとカタカナだけ(漢字なし)、文節の間にだけ半角スペース(例: ふくろ は いりません / はい おねがいします。ます・ません・です は前の語にくっつける)。'
       + '間違っていても直さず、聞こえたとおりに。韓国語で話していたら聞こえたとおりハングルで。何も聞こえなければ空。書き取った文だけを出力。';
     let last;
-    for (const m of [MODELS[0], MODELS[1]]) {
+    // 3.1-flash-lite: 잡음만 있으면 "?"라고 정직하게 답하고 가장 빠름(약 1.8초). 다른 모델은 잡음에서 문장을 지어냄
+    const order = [{ model: 'gemini-3.1-flash-lite', thinking: null, wait: 6000 }, Object.assign({ wait: 12000 }, MODELS[0])];
+    for (const m of order) {
       try {
         const model = aiM.getGenerativeModel(ai, { model: m.model, generationConfig: Object.assign({ temperature: 0 }, m.thinking ? { thinkingConfig: m.thinking } : {}) });
-        const r = await withTimeout(model.generateContent([{ inlineData: { data, mimeType: 'audio/wav' } }, prompt]), 12000);
-        return r.response.text().trim().replace(/^["「『]|["」』]$/g, '').trim();
+        const r = await withTimeout(model.generateContent([{ inlineData: { data, mimeType: 'audio/wav' } }, prompt]), m.wait);
+        const text = r.response.text().trim().replace(/^["「『]|["」』]$/g, '').trim();
+        // 못 알아들었거나, 질문을 그대로 베낀 것 같으면 빈칸 (틀린 문장을 넣는 것보다 "다시 말해 주세요"가 나음)
+        if (!text || /^[?？\s]+$/.test(text)) return '';
+        if (hint && GQ.talk.copiedQuestion(text, hint)) return '';
+        return text;
       } catch (e) { last = e; }
     }
     const err = new Error(friendly(last)); err.cause = last; throw err;

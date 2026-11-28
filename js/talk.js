@@ -89,6 +89,14 @@
     const ka = soundKey(a), kb = soundKey(b);
     return !!ka && ka === kb;
   }
+  // 받아쓰기 결과가 질문을 거의 통째로 베낀 건지 (대답이 질문 일부를 되풀이하는 건 괜찮음)
+  function copiedQuestion(heard, question) {
+    const h = soundKey(heard), q = soundKey(question);
+    if (!h || !q) return false;
+    if (h === q) return true;
+    // 질문의 90% 넘게 같은 글자로 이어져 있으면 베낀 것
+    return h.length >= q.length * 0.9 && (q.includes(h) || h.includes(q));
+  }
 
   // ---- 일본어 발음을 한글로 (힌트용). 히라가나·가타카나만 있는 문장만, 한자가 있으면 '' ----
   const ONE = {};
@@ -151,5 +159,5 @@
     ].join('\n');
   }
 
-  GQ.talk = { hangul, sameAnswer, TOPICS, byId, daily, xpFor, finish, doneToday, cleanTurn, systemFor, TURNS, GRADE_MARK };
+  GQ.talk = { hangul, sameAnswer, copiedQuestion, TOPICS, byId, daily, xpFor, finish, doneToday, cleanTurn, systemFor, TURNS, GRADE_MARK };
 })();
