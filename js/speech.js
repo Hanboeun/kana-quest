@@ -354,6 +354,14 @@
     });
   }
   let lastRec = null;
+  // 아이폰이 듣기를 취소(aborted)할 때: 소리 쪽이 마이크를 막고 있는 것 같아서 단계별로 내려놓음
+  function releaseAudio(step) {
+    try { if (mediaEl) { mediaEl.pause(); mediaEl.removeAttribute('src'); mediaEl.load(); mediaEl.__busy = false; } } catch (e) {}
+    try { if (silentEl) { silentEl.pause(); } } catch (e) {}
+    try { if (actx && actx.state === 'running') actx.suspend(); } catch (e) {}
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+    if (step >= 2) { try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {} }
+  }
   // 반드시 버튼 클릭 안에서 바로 호출 (await 없이)
   // onReady: 아이폰이 실제로 듣기 시작한 순간 (그때 "지금 말하세요" 표시)
   function listen(accept, onPartial, onReady, maxMs) {
@@ -383,8 +391,7 @@
       }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) { clearTimeout(timer); asrBroken = true; return done('', 'unavailable'); }
-      const t0 = Date.now();
-      let retried = false;
+      let tStart = Date.now(), tries = 0;
       const startRec = () => {
         // 앞의 인식이 아직 살아 있으면 정리 (아이폰은 두 개가 겹치면 새 것을 취소함)
         if (lastRec) { try { lastRec.onend = lastRec.onerror = lastRec.onresult = null; lastRec.abort(); } catch (e) {} lastRec = null; }
@@ -404,13 +411,15 @@
         rec.onaudiostart = ready;
         rec.onerror = (ev) => {
           // 시작하자마자 취소되면(아이폰 두 번째 인식) 한 번만 새로 다시 시작
-          if (ev.error === 'aborted' && !retried && !heard && Date.now() - t0 < 2500) {
-            retried = true; rec.onend = null; lastRec = null;
-            setTimeout(() => { try { startRec(); } catch (e) { clearTimeout(timer); done('', 'aborted'); } }, 250);
+          // 두 번까지: 1) 소리 재생기를 완전히 내려놓고  2) 녹음 가능한 소리 모드로 바꾼 뒤 다시
+          if (ev.error === 'aborted' && tries < 2 && !heard && Date.now() - tStart < 2500) {
+            tries++; rec.onend = null; lastRec = null;
+            releaseAudio(tries);
+            setTimeout(() => { try { tStart = Date.now(); startRec(); } catch (e) { clearTimeout(timer); done('', 'aborted'); } }, tries === 1 ? 300 : 600);
             return;
           }
           if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') asrBroken = true;
-          clearTimeout(timer); done(heard, ev.error);
+          clearTimeout(timer); done(heard, ev.error + (tries ? ' ' + (tries + 1) + '번' : ''));
         };
         rec.onend = () => { if (lastRec === rec) lastRec = null; clearTimeout(timer); done(heard); };
         stop = () => { try { rec.stop(); } catch (e) { done(heard); } };
