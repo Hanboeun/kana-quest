@@ -191,6 +191,36 @@ h1 { font-size: 22px; margin: 4px 0 0; text-wrap: balance; }
 .actions { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
 .actions.one { grid-template-columns: 1fr; }
 .move-card { border: 2px solid var(--ai, #3242b8); }
+/* AI 대화 */
+.talk-list { display: grid; gap: 8px; margin-top: 8px; }
+.talk-topic { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
+.talk-topic .te { font-size: 26px; }
+.talk-topic .tt { display: grid; flex: 1; }
+.talk-topic.done { opacity: .7; }
+.session.talk .talk-body { overflow-y: auto; align-content: start; justify-items: stretch; }
+.chat { display: grid; gap: 10px; width: 100%; padding-bottom: 8px; }
+.bub { display: flex; gap: 8px; align-items: flex-start; }
+.bub.me { justify-content: flex-end; }
+.bub .who { font-size: 24px; line-height: 1; padding-top: 6px; }
+.bub .btxt { max-width: 84%; padding: 10px 12px; border-radius: 16px; background: var(--paper); border: 1px solid var(--line); text-align: left; }
+.bub.me .btxt { background: var(--ai-soft); border-color: transparent; }
+.bub .ja { margin: 0; font-size: 19px; line-height: 1.5; }
+.bub .bact { display: flex; gap: 6px; margin-top: 6px; }
+.mini { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+.hint { margin-top: 6px; font-size: 13px; }
+.hint p, .grade p { margin: 4px 0 0; }
+.grade { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 14px; }
+.grade.g-perfect b { color: #2f9e44; } .grade.g-ok b { color: #1c7ed6; } .grade.g-close b { color: #f08c00; } .grade.g-wrong b { color: #e03131; }
+.grade .tip { opacity: .9; }
+.typing { display: flex; gap: 4px; margin: 4px 0; }
+.typing i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .4; animation: tdot 1s infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes tdot { 50% { opacity: 1; transform: translateY(-3px); } }
+.talk-err { text-align: center; font-size: 14px; }
+.talk-input { display: flex; gap: 8px; margin-bottom: 8px; }
+.talk-input input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.talk-end { text-align: center; display: grid; gap: 6px; }
+.talk-end .marks { font-size: 24px; letter-spacing: 4px; margin: 0; }
 .move-card a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .s-foot { padding: 14px max(16px, env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); border-top: 1px solid var(--line); background: var(--card); display: grid; gap: 10px; }
 .s-foot.ok { background: var(--ok-soft); border-color: transparent; }
@@ -334,22 +364,24 @@ h1 { font-size: 22px; margin: 4px 0 0; text-wrap: balance; }
 <div id="app"><div class="loading"><div><div class="kana">あ</div>불러오는 중…</div></div></div>
 
 <script>window.GQ = window.GQ || {};</script>
-<script src="js/time.js?v=a62d83a"></script>
-<script src="js/data.js?v=a62d83a"></script>
-<script src="js/strokes.js?v=a62d83a"></script>
-<script src="js/store.js?v=a62d83a"></script>
-<script src="js/srs.js?v=a62d83a"></script>
-<script src="js/league.js?v=a62d83a"></script>
-<script src="js/quests.js?v=a62d83a"></script>
-<script src="js/lesson.js?v=a62d83a"></script>
-<script src="js/writing.js?v=a62d83a"></script>
-<script src="js/audio-index.js?v=a62d83a"></script>
-<script src="js/speech.js?v=a62d83a"></script>
-<script src="js/combo.js?v=a62d83a"></script>
-<script src="js/avatar-data.js?v=a62d83a"></script>
-<script src="js/chest.js?v=a62d83a"></script>
-<script src="js/firebase-config.js?v=a62d83a"></script>
-<script src="js/net.js?v=a62d83a"></script>
-<script src="js/ui.js?v=a62d83a"></script>
+<script src="js/time.js?v=f49db78"></script>
+<script src="js/data.js?v=f49db78"></script>
+<script src="js/strokes.js?v=f49db78"></script>
+<script src="js/store.js?v=f49db78"></script>
+<script src="js/srs.js?v=f49db78"></script>
+<script src="js/league.js?v=f49db78"></script>
+<script src="js/quests.js?v=f49db78"></script>
+<script src="js/lesson.js?v=f49db78"></script>
+<script src="js/writing.js?v=f49db78"></script>
+<script src="js/audio-index.js?v=f49db78"></script>
+<script src="js/speech.js?v=f49db78"></script>
+<script src="js/combo.js?v=f49db78"></script>
+<script src="js/avatar-data.js?v=f49db78"></script>
+<script src="js/chest.js?v=f49db78"></script>
+<script src="js/talk.js?v=f49db78"></script>
+<script src="js/firebase-config.js?v=f49db78"></script>
+<script src="js/ai.js?v=f49db78"></script>
+<script src="js/net.js?v=f49db78"></script>
+<script src="js/ui.js?v=f49db78"></script>
 </body>
 </html>

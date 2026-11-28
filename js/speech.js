@@ -261,11 +261,11 @@
   }
   // 반드시 버튼 클릭 안에서 바로 호출 (await 없이)
   // onReady: 아이폰이 실제로 듣기 시작한 순간 (그때 "지금 말하세요" 표시)
-  function listen(accept, onPartial, onReady) {
+  function listen(accept, onPartial, onReady, maxMs) {
     return new Promise((resolve) => {
       let heard = '', settled = false;
       const done = (h, err) => { if (settled) return; settled = true; resolve({ heard: h, ok: matchHeard(h, accept), error: err || null }); };
-      const timer = setTimeout(() => stop(), 5000);
+      const timer = setTimeout(() => stop(), maxMs || 5000);
       let stop = () => done(heard);
       if (dictation) {
         const offs = [];

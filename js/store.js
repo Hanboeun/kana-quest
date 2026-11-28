@@ -21,6 +21,7 @@
       avatar: { look: GQ.avatar ? GQ.avatar.defaultLook() : {}, owned: GQ.avatar ? GQ.avatar.STARTER.slice() : [] },
       migratedAvatar: false,
       room: null, // 친구 리그 방 {code, name, tier, lastSeen}
+      talk: { dayKey: null, done: {} }, // AI 대화: 그날 끝낸 상황
       pendingResult: null,
     };
   }

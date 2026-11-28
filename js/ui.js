@@ -2,7 +2,7 @@
 (function () {
   const D = GQ.data;
   const SCRIPT_BASE = document.currentScript && document.currentScript.src;
-  const APP_VERSION = '35';
+  const APP_VERSION = '36';
   const HOME_URL = 'https://nihongo-league.web.app/'; // 앱 주소 (예전: hanboeun.github.io/kana-quest)
   const OLD_HOST = location.hostname === 'hanboeun.github.io';
   const app = document.getElementById('app');
@@ -126,12 +126,13 @@
           <div class="actions"><button class="btn" id="mvCopy">기록 복사</button><a class="btn ghost" href="${HOME_URL}" target="_blank" rel="noopener">새 주소 열기</a></div>
           <p class="sub" id="mvMsg"></p></section>`
       : '';
-    shell(`${statusChips()}${moveCard}${chestCta}${hero}
+    shell(`${statusChips()}${moveCard}${chestCta}${talkCard()}${hero}
       <section class="card"><div class="row"><div><h2>오늘 복습</h2><p class="sub">${due ? `기억이 흐려질 때가 된 글자 ${due}개` : seen ? '지금은 복습할 때가 된 글자가 없어요. 약한 글자로 연습할 수 있어요' : '레슨을 하면 복습할 글자가 쌓여요'}</p></div>
         <button class="btn ${due ? 'gold' : 'ghost'} small" data-go="review" ${seen ? '' : 'disabled'}>복습하기</button></div></section>
       <section class="card"><div class="row"><h2>하루 퀘스트</h2><span class="sub">하나 깰 때마다 조각 하나</span></div><div class="quests">${qs}</div></section>
       ${mapHtml()}`);
     bindGo(app);
+    bindTalk(app);
     const mc = app.querySelector('#mvCopy');
     if (mc) mc.onclick = () => {
       const code = GQ.store.exportCode(state), m = app.querySelector('#mvMsg');
@@ -202,6 +203,108 @@
       const keep = state.settings.sound; state.settings.sound = false; show(first); state.settings.sound = keep;
       bindGo(el);
     });
+  }
+
+  // ---------- AI 대화 ----------
+  function talkCard() {
+    const done = GQ.talk.doneToday(state, now());
+    const list = GQ.talk.daily(GQ.time.dayKey(now()));
+    const CAT = { travel: '여행', chat: '수다', trade: '무역' };
+    return `<section class="card talk-card"><div class="row"><h2>오늘의 대화</h2><span class="sub">매일 바뀌어요</span></div>
+      <div class="talk-list">${list.map(t => { const d = done[t.id]; return `<button class="talk-topic ${d ? 'done' : ''}" data-talk="${t.id}">
+        <span class="te">${t.emoji}</span><span class="tt"><b>${esc(t.ko)}</b><span class="sub">${CAT[t.cat]}${d ? ` · 끝! +${d.xp} XP` : ' · 질문 5개'}</span></span>${d ? '<span class="stamp">済</span>' : ''}</button>`; }).join('')}</div></section>`;
+  }
+  function bindTalk(root) { root.querySelectorAll('[data-talk]').forEach(b => b.onclick = () => startTalk(b.dataset.talk)); }
+
+  function startTalk(topicId) {
+    const topic = GQ.talk.byId.get(topicId); if (!topic) return;
+    const root = document.createElement('div'); root.className = 'session talk';
+    document.body.appendChild(root); document.body.style.overflow = 'hidden';
+    const log = [], grades = []; // log: {who:'ai'|'me', ...}
+    let sess = null, cur = null, busy = false, retry = null, finished = false, listening = false;
+    const T = GQ.talk.TURNS;
+    root.innerHTML = `<div class="s-top"><button class="x" aria-label="그만하기">${ICON.x}</button><div class="bar"><i style="width:0%"></i></div><span class="combo"></span></div><div></div>
+      <div class="s-body talk-body"><span class="badge">${topic.emoji} ${esc(topic.ko)}</span><div class="chat" id="chat"></div></div><div class="s-foot" id="tfoot"></div>`;
+    const chat = root.querySelector('#chat'), foot = root.querySelector('#tfoot');
+    function quit() { GQ.speech.stop(); root.remove(); document.body.style.overflow = ''; render(); }
+    root.querySelector('.x').onclick = () => {
+      if (finished || !grades.length) return quit();
+      sheet(`<h2>대화를 그만할까요?</h2><p class="sub">지금까지 한 대답은 XP에 들어가지 않아요.</p><div class="actions"><button class="btn ghost" data-close>계속하기</button><button class="btn" id="tq">그만하기</button></div>`,
+        (el, close) => { el.querySelector('#tq').onclick = () => { close(); quit(); }; });
+    };
+    const say = (t) => { if (t && state.settings.sound) GQ.speech.say(t); };
+    function paint() {
+      root.querySelector('.bar i').style.width = Math.round(grades.length / T * 100) + '%';
+      chat.innerHTML = log.map((m, i) => m.who === 'ai'
+        ? `<div class="bub ai"><div class="who">${topic.emoji}</div><div class="btxt"><p class="ja kana">${esc(m.text)}</p>
+            <div class="bact"><button class="mini" data-say="${i}">🔊 듣기</button>${m.ko || m.sample ? `<button class="mini" data-hint="${i}">${m.open ? '힌트 닫기' : '💡 힌트'}</button>` : ''}</div>
+            ${m.open ? `<div class="hint">${m.ko ? `<p>뜻: ${esc(m.ko)}</p>` : ''}${m.sample ? `<p>대답 예시: <span class="kana">${esc(m.sample)}</span>${m.sampleKo ? ` <span class="sub">(${esc(m.sampleKo)})</span>` : ''}</p>` : ''}</div>` : ''}</div></div>`
+        : `<div class="bub me"><div class="btxt"><p class="ja kana">${esc(m.text)}</p>${m.r ? `<div class="grade g-${m.r.grade}"><b>${GQ.talk.GRADE_MARK[m.r.grade]} ${({ perfect: '완벽해요!', ok: '잘 통해요', close: '뜻은 비슷해요', wrong: '다시 해봐요' })[m.r.grade]}</b> <span>+${GQ.talk.xpFor(m.r.grade)} XP</span>
+            ${m.r.fixed && m.r.fixed.replace(/[\s。、！？!?]/g, '') !== m.text.replace(/[\s。、！？!?]/g, '') ? `<p>고친 문장: <span class="kana">${esc(m.r.fixed)}</span> <button class="mini" data-fix="${i}">🔊</button></p>` : ''}
+            ${m.r.tip ? `<p class="tip">💬 ${esc(m.r.tip)}</p>` : ''}</div>` : ''}</div></div>`).join('')
+        + (busy ? '<div class="bub ai"><div class="who">' + topic.emoji + '</div><div class="btxt"><p class="typing"><i></i><i></i><i></i></p></div></div>' : '')
+        + (retry ? `<div class="talk-err"><p>${esc(retry.msg)}</p><button class="btn small" id="again">다시 시도</button></div>` : '');
+      chat.querySelectorAll('[data-say]').forEach(b => b.onclick = () => say(log[+b.dataset.say].text));
+      chat.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => say(log[+b.dataset.fix].r.fixed));
+      chat.querySelectorAll('[data-hint]').forEach(b => b.onclick = () => { const m = log[+b.dataset.hint]; m.open = !m.open; paint(); });
+      const ag = chat.querySelector('#again'); if (ag) ag.onclick = () => { const f = retry.fn; retry = null; f(); };
+      paintFoot();
+      requestAnimationFrame(() => { const b = root.querySelector('.talk-body'); b.scrollTop = b.scrollHeight; });
+    }
+    function paintFoot() {
+      if (finished) return;
+      const can = !busy && !retry && cur;
+      foot.innerHTML = `<div class="talk-input"><input id="tin" placeholder="일본어로 대답 (히라가나·가타카나)" autocomplete="off" ${can ? '' : 'disabled'}>
+        <button class="btn small" id="tsend" ${can ? '' : 'disabled'}>보내기</button></div>
+        <button class="btn wide ${listening ? 'gold' : ''}" id="tmic" ${can ? '' : 'disabled'}>${listening ? '듣고 있어요… 말해 보세요' : '🎤 말로 대답하기'}</button>`;
+      const inp = foot.querySelector('#tin');
+      foot.querySelector('#tsend').onclick = () => send(inp.value);
+      inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) send(inp.value); };
+      foot.querySelector('#tmic').onclick = mic;
+    }
+    function mic() {
+      if (listening || busy) return;
+      GQ.speech.stop(); listening = true; paintFoot();
+      GQ.speech.listen([], (p) => { const i = foot.querySelector('#tin'); if (i) i.value = p; }, null, 9000).then(res => {
+        listening = false; paintFoot();
+        const i = foot.querySelector('#tin');
+        if (res.heard) { i.value = res.heard; toast('들은 문장이 맞으면 보내기를 눌러요'); }
+        else toast(res.error && /not|allowed|unavailable/.test(res.error) ? '마이크를 쓸 수 없어요. 글자로 대답해 주세요' : '잘 못 들었어요. 다시 말하거나 글자로 써 주세요');
+      });
+    }
+    function call(fn, onOk) {
+      busy = true; retry = null; paint();
+      fn().then(r => { busy = false; onOk(r); }, e => { busy = false; retry = { msg: e.message, fn: () => call(fn, onOk) }; paint(); });
+    }
+    function askNext(r) {
+      cur = { text: r.next, ko: r.nextKo, sample: r.sample, sampleKo: r.sampleKo };
+      log.push(Object.assign({ who: 'ai' }, cur)); paint(); say(r.next);
+    }
+    function send(text) {
+      text = String(text || '').trim();
+      if (!text || busy || !cur) return;
+      GQ.speech.stop();
+      const mine = { who: 'me', text }; log.push(mine); cur = null;
+      call(() => sess.reply(text), r => {
+        mine.r = r; grades.push(r.grade);
+        if (grades.length >= T) { log.push({ who: 'ai', text: r.next }); paint(); say(r.next); end(); }
+        else askNext(r);
+      });
+    }
+    function end() {
+      finished = true;
+      const res = GQ.talk.finish(state, topic.id, grades, now());
+      state = res.state; save();
+      const marks = grades.map(g => GQ.talk.GRADE_MARK[g]).join(' ');
+      foot.innerHTML = `<div class="talk-end"><h2>대화 끝! ${topic.emoji}</h2><p class="marks">${marks}</p>
+        <p>${res.xp ? `<b>+${res.xp} XP</b> 리그에 들어갔어요` : '오늘 이미 끝낸 대화라 XP는 없어요'}</p>
+        <button class="btn wide" id="tdone">확인</button></div>`;
+      foot.querySelector('#tdone').onclick = quit;
+      root.querySelector('.bar i').style.width = '100%';
+      if (state.room) syncRoom().catch(() => {});
+    }
+    // 시작: AI 불러오기 → 첫 질문
+    call(() => GQ.ai.session(topic).then(s => { sess = s; return s.start(); }), askNext);
   }
 
   // ---------- 문제 화면 ----------
