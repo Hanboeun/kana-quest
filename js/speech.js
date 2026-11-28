@@ -57,6 +57,16 @@
     } catch (e) { silentEl = null; }
   }
   playbackSession(typeof navigator !== 'undefined' ? navigator : null);
+  // 마이크를 쓰면 아이폰이 소리를 '통화용'(수화기)으로 돌려놓고 안 돌려줌.
+  // 값이 이미 'playback'이면 다시 넣어도 아무 일도 안 일어나서, 마이크 켤 때 녹음용으로 바꿨다가 끝나면 되돌림
+  function micSession(nav, on) {
+    try {
+      const s = nav && nav.audioSession; if (!s) return false;
+      if (on) s.type = 'play-and-record';
+      else { s.type = 'auto'; s.type = 'playback'; }
+      return true;
+    } catch (e) { return false; }
+  }
   function unlock() {
     if (!playbackSession(navigator) && /iPhone|iPad|iPod/.test(navigator.userAgent)) silentLoop();
     try { // 아이폰은 첫 터치 때 오디오를 깨워둬야 나중에 자동 재생이 됨
@@ -268,7 +278,7 @@
     return Promise.resolve(promise).then(({ pcm, rate }) => {
       if (my !== token) return;
       // 마이크를 쓰고 나면 아이폰이 '통화용' 소리로 바뀌어 있을 수 있어 매번 '음악 재생'으로 되돌림
-      if (!playbackSession(navigator) && /iPhone|iPad|iPod/.test(navigator.userAgent)) silentLoop();
+      if (!micSession(navigator, false) && /iPhone|iPad|iPod/.test(navigator.userAgent)) silentLoop();
       return playMedia(pcm, rate, my).catch(() => my === token && playWeb(pcm, rate));
     }, (e) => { if (my !== token) return; throw e; }); // 이미 다른 소리로 넘어갔으면 실패도 조용히
   }
@@ -343,7 +353,12 @@
   function listen(accept, onPartial, onReady, maxMs) {
     return new Promise((resolve) => {
       let heard = '', settled = false;
-      const done = (h, err) => { if (settled) return; settled = true; resolve({ heard: h, ok: matchHeard(h, accept), error: err || null }); };
+      micSession(navigator, true);
+      const done = (h, err) => {
+        if (settled) return; settled = true;
+        micSession(navigator, false); setTimeout(() => micSession(navigator, false), 400); // 인식이 완전히 끝난 뒤 한 번 더
+        resolve({ heard: h, ok: matchHeard(h, accept), error: err || null });
+      };
       const timer = setTimeout(() => stop(), maxMs || 5000);
       let stop = () => done(heard);
       if (dictation) {
@@ -424,5 +439,5 @@
     } catch (e) { out('예외: ' + e.message); }
   }
   function voices() { return window.speechSynthesis ? (speechSynthesis.getVoices() || []) : []; }
-  GQ.speech = { playPcmLater, unlockMedia, trimPcm, wavBlob, setAiClips, setVoice, envelopeFor, STOP_FADE, playbackSession, setJoin, setWordClips, wordClipKeys, sourceFor, stop, _activeCount: () => active.size, wordPlan, trimBounds, diagnoseClip, setClips, clipKeys, clipFor, preload, chooseVoice, setPreferred, spoken, diagnose, voices, currentVoice: () => voice, capsOf, matchHeard, init, caps, unlock, say, listen, isBroken: () => asrBroken };
+  GQ.speech = { micSession, playPcmLater, unlockMedia, trimPcm, wavBlob, setAiClips, setVoice, envelopeFor, STOP_FADE, playbackSession, setJoin, setWordClips, wordClipKeys, sourceFor, stop, _activeCount: () => active.size, wordPlan, trimBounds, diagnoseClip, setClips, clipKeys, clipFor, preload, chooseVoice, setPreferred, spoken, diagnose, voices, currentVoice: () => voice, capsOf, matchHeard, init, caps, unlock, say, listen, isBroken: () => asrBroken };
 })();
