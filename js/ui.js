@@ -2,7 +2,7 @@
 (function () {
   const D = GQ.data;
   const SCRIPT_BASE = document.currentScript && document.currentScript.src;
-  const APP_VERSION = '40';
+  const APP_VERSION = '41';
   const HOME_URL = 'https://nihongo-league.web.app/'; // 앱 주소 (예전: hanboeun.github.io/kana-quest)
   const OLD_HOST = location.hostname === 'hanboeun.github.io';
   const app = document.getElementById('app');
@@ -226,6 +226,9 @@
     root.innerHTML = `<div class="s-top"><button class="x" aria-label="그만하기">${ICON.x}</button><div class="bar"><i style="width:0%"></i></div><span class="combo"></span></div><div></div>
       <div class="s-body talk-body"><span class="badge">${topic.emoji} ${esc(topic.ko)}</span><div class="chat" id="chat"></div></div><div class="s-foot" id="tfoot"></div>`;
     const chat = root.querySelector('#chat'), foot = root.querySelector('#tfoot');
+    // 화면을 만질 때마다 소리 재생기를 깨워 둠 → 나중에 AI 목소리가 무음 모드에서도 나옴
+    root.addEventListener('pointerdown', () => GQ.speech.unlockMedia(), true);
+    GQ.speech.unlockMedia(); // 대화 시작 버튼을 누른 순간
     function quit() { GQ.speech.stop(); root.remove(); document.body.style.overflow = ''; render(); }
     root.querySelector('.x').onclick = () => {
       if (finished || !grades.length) return quit();
@@ -244,11 +247,11 @@
     function paint() {
       root.querySelector('.bar i').style.width = Math.round(grades.length / T * 100) + '%';
       chat.innerHTML = log.map((m, i) => m.who === 'ai'
-        ? `<div class="bub ai"><div class="who">${topic.emoji}</div><div class="btxt"><p class="ja kana">${esc(m.text)}</p>
+        ? `<div class="bub ai"><div class="who">${topic.emoji}</div><div class="btxt"><p class="ja kana tap" data-say="${i}">${esc(m.text)}</p>
             <div class="bact"><button class="mini" data-say="${i}">🔊 듣기</button>${m.ko || m.sample ? `<button class="mini" data-hint="${i}">${m.open ? '힌트 닫기' : '💡 힌트'}</button>` : ''}</div>
-            ${m.open ? `<div class="hint">${m.read ? `<p>읽기: <b>${esc(m.read)}</b></p>` : ''}${m.ko ? `<p>뜻: ${esc(m.ko)}</p>` : ''}${m.sample ? `<p class="hint-ex">대답 예시: <span class="kana">${esc(m.sample)}</span> <button class="mini" data-ex="${i}">🔊</button>${m.sampleRead ? `<br><span class="read">읽기: <b>${esc(m.sampleRead)}</b></span>` : ''}${m.sampleKo ? `<br><span class="sub">뜻: ${esc(m.sampleKo)}</span>` : ''}</p>` : ''}</div>` : ''}</div></div>`
+            ${m.open ? `<div class="hint">${m.read ? `<p>읽기: <b>${esc(m.read)}</b></p>` : ''}${m.ko ? `<p>뜻: ${esc(m.ko)}</p>` : ''}${m.sample ? `<p class="hint-ex">대답 예시: <span class="kana tap" data-ex="${i}">${esc(m.sample)}</span> <button class="mini" data-ex="${i}">🔊</button>${m.sampleRead ? `<br><span class="read">읽기: <b>${esc(m.sampleRead)}</b></span>` : ''}${m.sampleKo ? `<br><span class="sub">뜻: ${esc(m.sampleKo)}</span>` : ''}</p>` : ''}</div>` : ''}</div></div>`
         : `<div class="bub me"><div class="btxt"><p class="ja kana">${esc(m.text)}</p>${m.r ? `<div class="grade g-${m.r.grade}"><b>${GQ.talk.GRADE_MARK[m.r.grade]} ${({ perfect: '완벽해요!', ok: '잘 통해요', close: '뜻은 비슷해요', wrong: '다시 해봐요' })[m.r.grade]}</b> <span>+${GQ.talk.xpFor(m.r.grade)} XP</span>
-            ${m.r.fixed && m.r.fixed.replace(/[\s。、！？!?]/g, '') !== m.text.replace(/[\s。、！？!?]/g, '') ? `<p>고친 문장: <span class="kana">${esc(m.r.fixed)}</span> <button class="mini" data-fix="${i}">🔊</button></p>` : ''}
+            ${m.r.fixed && m.r.fixed.replace(/[\s。、！？!?]/g, '') !== m.text.replace(/[\s。、！？!?]/g, '') ? `<p>고친 문장: <span class="kana tap" data-fix="${i}">${esc(m.r.fixed)}</span> <button class="mini" data-fix="${i}">🔊</button></p>` : ''}
             ${m.r.tip ? `<p class="tip">💬 ${esc(m.r.tip)}</p>` : ''}</div>` : ''}</div></div>`).join('')
         + (busy ? '<div class="bub ai"><div class="who">' + topic.emoji + '</div><div class="btxt"><p class="typing"><i></i><i></i><i></i></p></div></div>' : '')
         + (retry ? `<div class="talk-err"><p>${esc(retry.msg)}</p><button class="btn small" id="again">다시 시도</button></div>` : '');
@@ -285,9 +288,16 @@
       busy = true; retry = null; paint();
       fn().then(r => { busy = false; onOk(r); }, e => { busy = false; retry = { msg: e.message, fn: () => call(fn, onOk) }; paint(); });
     }
+    // AI 말풍선은 목소리가 준비되면 글자와 함께 (최대 7초 기다림, 소리 끄면 바로)
+    function showAi(entry, after) {
+      const go = () => { busy = false; log.push(entry); after && after(); paint(); say(entry.text); };
+      if (!state.settings.sound) return go();
+      busy = true; paint();
+      Promise.race([GQ.ai.voice(entry.text), new Promise(res => setTimeout(res, 7000))]).then(go, go);
+    }
     function askNext(r) {
-      cur = { text: r.next, ko: r.nextKo, read: GQ.talk.hangul(r.next) || r.nextRead, sample: r.sample, sampleKo: r.sampleKo, sampleRead: GQ.talk.hangul(r.sample) || r.sampleRead };
-      log.push(Object.assign({ who: 'ai' }, cur)); paint(); say(r.next);
+      const next = { text: r.next, ko: r.nextKo, read: GQ.talk.hangul(r.next) || r.nextRead, sample: r.sample, sampleKo: r.sampleKo, sampleRead: GQ.talk.hangul(r.sample) || r.sampleRead };
+      showAi(Object.assign({ who: 'ai' }, next), () => { cur = next; });
     }
     function send(text) {
       text = String(text || '').trim();
@@ -296,7 +306,7 @@
       const mine = { who: 'me', text }; log.push(mine); cur = null;
       call(() => sess.reply(text), r => {
         mine.r = r; grades.push(r.grade);
-        if (grades.length >= T) { log.push({ who: 'ai', text: r.next }); paint(); say(r.next); end(); }
+        if (grades.length >= T) { paint(); showAi({ who: 'ai', text: r.next }, end); }
         else askNext(r);
       });
     }

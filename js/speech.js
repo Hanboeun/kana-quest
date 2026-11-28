@@ -155,6 +155,7 @@
       } catch (e) {}
     });
     active.clear();
+    try { if (mediaEl && mediaEl.__busy) mediaEl.pause(); } catch (e) {}
     try { if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); } catch (e) {}
   }
   function playPlan(plan) {
@@ -212,6 +213,55 @@
   // 만들어지는 중인 소리(Promise<{pcm:Int16Array, rate}>)를 받아 오면 바로 재생.
   // 기다리는 사이 다른 소리나 화면 이동(stop)이 있으면 재생 안 함.
   // Web Audio로 틀어서 무음 스위치를 켜도 들리고, 아이폰 기본 음성처럼 중간에 끊기지 않음
+  // 16비트 PCM → WAV 파일
+  function wavBlob(pcm, rate) {
+    const buf = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+    new Int16Array(buf, 44).set(pcm);
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+  // 아이폰은 Web Audio를 터치 몇 초 뒤에 틀면 무음 스위치를 따름. <audio> 미디어 재생은 무음이어도 들림.
+  // 단, 처음 한 번은 터치하는 순간에 틀어야 해서 버튼을 누를 때마다 unlockMedia()로 깨워 둠
+  let mediaEl = null;
+  function media() {
+    if (!mediaEl) { mediaEl = new Audio(); mediaEl.setAttribute('playsinline', ''); mediaEl.preload = 'auto'; }
+    return mediaEl;
+  }
+  let silentUrl = null;
+  function unlockMedia() {
+    const el = media();
+    if (el.__busy) return;
+    try {
+      if (!silentUrl) silentUrl = URL.createObjectURL(wavBlob(new Int16Array(2400), 24000));
+      el.src = silentUrl;
+      const p = el.play(); if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  }
+  // 앞뒤의 조용한 부분 자르기 (AI 음성은 앞에 0.5초쯤 빈 소리가 있어서 늦게 들림)
+  function trimPcm(pcm, rate) {
+    let mx = 0; for (let i = 0; i < pcm.length; i++) { const v = pcm[i] < 0 ? -pcm[i] : pcm[i]; if (v > mx) mx = v; }
+    if (mx < 200) return pcm;
+    const th = mx * 0.03;
+    let a = 0; while (a < pcm.length && Math.abs(pcm[a]) < th) a++;
+    let b = pcm.length - 1; while (b > a && Math.abs(pcm[b]) < th) b--;
+    return pcm.subarray(Math.max(0, a - Math.round(rate * 0.03)), Math.min(pcm.length, b + Math.round(rate * 0.15)));
+  }
+  function playMedia(pcm, rate, my) {
+    const el = media();
+    pcm = trimPcm(pcm, rate);
+    return new Promise((res, rej) => {
+      if (el.__url) URL.revokeObjectURL(el.__url);
+      el.__url = URL.createObjectURL(wavBlob(pcm, rate));
+      el.src = el.__url; el.__busy = true;
+      const done = () => { el.__busy = false; res(); };
+      el.onended = done; el.onpause = done;
+      const p = el.play();
+      if (p && p.then) p.then(() => { if (my !== token) el.pause(); }, (e) => { el.__busy = false; rej(e); });
+      setTimeout(done, pcm.length / rate * 1000 + 1500);
+    });
+  }
   function playPcmLater(promise) {
     stop();
     const my = token;
@@ -219,6 +269,12 @@
       if (my !== token) return;
       // 마이크를 쓰고 나면 아이폰이 '통화용' 소리로 바뀌어 있을 수 있어 매번 '음악 재생'으로 되돌림
       if (!playbackSession(navigator) && /iPhone|iPad|iPod/.test(navigator.userAgent)) silentLoop();
+      return playMedia(pcm, rate, my).catch(() => my === token && playWeb(pcm, rate));
+    }, (e) => { if (my !== token) return; throw e; }); // 이미 다른 소리로 넘어갔으면 실패도 조용히
+  }
+  // 미디어 재생이 막혔을 때만 Web Audio로
+  function playWeb(pcm, rate) {
+    {
       const ctx = audioCtx(); if (!ctx) throw new Error('no audio');
       if (ctx.state === 'suspended') ctx.resume();
       const buf = ctx.createBuffer(1, pcm.length, rate), d = buf.getChannelData(0);
@@ -229,7 +285,7 @@
         const prevEnd = s.onended; s.onended = () => { prevEnd(); res(); };
         setTimeout(res, (t.end - t.start) * 1000 + 500);
       });
-    }, (e) => { if (my !== token) return; throw e; }); // 이미 다른 소리로 넘어갔으면 실패도 조용히
+    }
   }
 
   let pendingT = null, join = false;
@@ -368,5 +424,5 @@
     } catch (e) { out('예외: ' + e.message); }
   }
   function voices() { return window.speechSynthesis ? (speechSynthesis.getVoices() || []) : []; }
-  GQ.speech = { playPcmLater, setAiClips, setVoice, envelopeFor, STOP_FADE, playbackSession, setJoin, setWordClips, wordClipKeys, sourceFor, stop, _activeCount: () => active.size, wordPlan, trimBounds, diagnoseClip, setClips, clipKeys, clipFor, preload, chooseVoice, setPreferred, spoken, diagnose, voices, currentVoice: () => voice, capsOf, matchHeard, init, caps, unlock, say, listen, isBroken: () => asrBroken };
+  GQ.speech = { playPcmLater, unlockMedia, trimPcm, wavBlob, setAiClips, setVoice, envelopeFor, STOP_FADE, playbackSession, setJoin, setWordClips, wordClipKeys, sourceFor, stop, _activeCount: () => active.size, wordPlan, trimBounds, diagnoseClip, setClips, clipKeys, clipFor, preload, chooseVoice, setPreferred, spoken, diagnose, voices, currentVoice: () => voice, capsOf, matchHeard, init, caps, unlock, say, listen, isBroken: () => asrBroken };
 })();
