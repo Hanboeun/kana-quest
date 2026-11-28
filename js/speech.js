@@ -353,6 +353,62 @@
       if (opts.delay) pendingT = setTimeout(play, opts.delay); else play();
     });
   }
+  // ---- 녹음 (대화용): 아이폰 음성 인식은 두 번째부터 'aborted'로 막혀서, 소리를 직접 녹음해 AI가 받아쓰게 함 ----
+  // record(maxMs) → { stop(), done: Promise<{ wav: Blob, ms }>, onLevel }
+  // 말을 시작한 뒤 1.2초 조용하면 저절로 멈춤
+  function record(maxMs) {
+    let stopFn = null, stopped = false;
+    const ctl = { stop: () => { stopped = true; stopFn && stopFn(); }, onLevel: null };
+    ctl.done = (async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('unavailable');
+      try { if (mediaEl && !mediaEl.paused) mediaEl.pause(); } catch (e) {}
+      // 아이폰은 버튼을 누른 그 순간에 만들어야 소리 처리가 시작돼서, 마이크 허락을 기다리기 전에 먼저 만듦
+      const C = window.AudioContext || window.webkitAudioContext;
+      const ctx = new C();
+      const resumed = ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : null;
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+      catch (e) { ctx.close().catch(() => {}); throw e; }
+      if (resumed) await resumed;
+      if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
+      const src = ctx.createMediaStreamSource(stream);
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      const chunks = []; let spoke = false, quietSince = 0;
+      const t0 = Date.now();
+      return await new Promise((resolve) => {
+        const finish = () => {
+          if (finish.did) return; finish.did = true;
+          try { proc.disconnect(); src.disconnect(); } catch (e) {}
+          stream.getTracks().forEach(t => t.stop());
+          const rate = ctx.sampleRate; ctx.close().catch(() => {});
+          micSession(navigator, false); setTimeout(() => micSession(navigator, false), 400);
+          resolve({ wav: toWav16k(chunks, rate), ms: Date.now() - t0, spoke });
+        };
+        stopFn = finish;
+        proc.onaudioprocess = (e) => {
+          const d = e.inputBuffer.getChannelData(0); chunks.push(new Float32Array(d));
+          let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+          const rms = Math.sqrt(s / d.length), now = Date.now();
+          ctl.onLevel && ctl.onLevel(rms);
+          if (rms > 0.02) { spoke = true; quietSince = 0; }
+          else if (spoke) { if (!quietSince) quietSince = now; else if (now - quietSince > 1200) finish(); }
+          if (now - t0 > (maxMs || 10000)) finish();
+        };
+        src.connect(proc); proc.connect(ctx.destination);
+        if (stopped) finish();
+      });
+    })();
+    return ctl;
+  }
+  // 녹음 조각들 → 16kHz 모노 WAV (AI에 보내기 좋게 작게)
+  function toWav16k(chunks, rate) {
+    let n = 0; chunks.forEach(c => n += c.length);
+    const all = new Float32Array(n); let o = 0; chunks.forEach(c => { all.set(c, o); o += c.length; });
+    const ratio = rate / 16000, m = Math.floor(n / ratio), pcm = new Int16Array(m);
+    for (let i = 0; i < m; i++) { const v = all[Math.floor(i * ratio)]; pcm[i] = Math.max(-1, Math.min(1, v)) * 32767; }
+    return wavBlob(pcm, 16000);
+  }
+
   let lastRec = null;
   // 아이폰이 듣기를 취소(aborted)할 때: 소리 쪽이 마이크를 막고 있는 것 같아서 단계별로 내려놓음
   function releaseAudio(step) {
@@ -470,5 +526,5 @@
     } catch (e) { out('예외: ' + e.message); }
   }
   function voices() { return window.speechSynthesis ? (speechSynthesis.getVoices() || []) : []; }
-  GQ.speech = { micSession, playPcmLater, unlockMedia, trimPcm, wavBlob, setAiClips, setVoice, envelopeFor, STOP_FADE, playbackSession, setJoin, setWordClips, wordClipKeys, sourceFor, stop, _activeCount: () => active.size, wordPlan, trimBounds, diagnoseClip, setClips, clipKeys, clipFor, preload, chooseVoice, setPreferred, spoken, diagnose, voices, currentVoice: () => voice, capsOf, matchHeard, init, caps, unlock, say, listen, isBroken: () => asrBroken };
+  GQ.speech = { record, toWav16k, micSession, playPcmLater, unlockMedia, trimPcm, wavBlob, setAiClips, setVoice, envelopeFor, STOP_FADE, playbackSession, setJoin, setWordClips, wordClipKeys, sourceFor, stop, _activeCount: () => active.size, wordPlan, trimBounds, diagnoseClip, setClips, clipKeys, clipFor, preload, chooseVoice, setPreferred, spoken, diagnose, voices, currentVoice: () => voice, capsOf, matchHeard, init, caps, unlock, say, listen, isBroken: () => asrBroken };
 })();

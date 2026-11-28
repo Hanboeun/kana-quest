@@ -2,7 +2,7 @@
 (function () {
   const D = GQ.data;
   const SCRIPT_BASE = document.currentScript && document.currentScript.src;
-  const APP_VERSION = '47';
+  const APP_VERSION = '48';
   const HOME_URL = 'https://nihongo-league.web.app/'; // 앱 주소 (예전: hanboeun.github.io/kana-quest)
   const OLD_HOST = location.hostname === 'hanboeun.github.io';
   const app = document.getElementById('app');
@@ -230,7 +230,7 @@
     const root = document.createElement('div'); root.className = 'session talk';
     document.body.appendChild(root); document.body.style.overflow = 'hidden';
     const log = [], grades = []; // log: {who:'ai'|'me', ...}
-    let sess = null, cur = null, busy = false, retry = null, finished = false, listening = false;
+    let sess = null, cur = null, busy = false, retry = null, finished = false, listening = false, writing = false, recCtl = null;
     const T = GQ.talk.TURNS;
     root.innerHTML = `<div class="s-top"><button class="x" aria-label="그만하기">${ICON.x}</button><div class="bar"><i style="width:0%"></i></div><span class="combo"></span></div><div></div>
       <div class="s-body talk-body"><span class="badge">${topic.emoji} ${esc(topic.ko)}</span><div class="chat" id="chat"></div></div><div class="s-foot" id="tfoot"></div>`;
@@ -239,7 +239,7 @@
     // (마이크 버튼은 빼기: 아이폰은 듣기 시작하는 순간 소리를 틀면 인식이 안 됨)
     root.addEventListener('pointerdown', (e) => { if (!(e.target.closest && e.target.closest('#tmic'))) GQ.speech.unlockMedia(); }, true);
     GQ.speech.unlockMedia(); // 대화 시작 버튼을 누른 순간
-    function quit() { GQ.speech.stop(); root.remove(); document.body.style.overflow = ''; render(); }
+    function quit() { if (recCtl) recCtl.stop(); GQ.speech.stop(); root.remove(); document.body.style.overflow = ''; render(); }
     root.querySelector('.x').onclick = () => {
       if (finished || !grades.length) return quit();
       sheet(`<h2>대화를 그만할까요?</h2><p class="sub">지금까지 한 대답은 XP에 들어가지 않아요.</p><div class="actions"><button class="btn ghost" data-close>계속하기</button><button class="btn" id="tq">그만하기</button></div>`,
@@ -278,20 +278,33 @@
       const can = !busy && !retry && cur;
       foot.innerHTML = `<div class="talk-input"><input id="tin" placeholder="일본어로 대답 (히라가나·가타카나)" autocomplete="off" ${can ? '' : 'disabled'}>
         <button class="btn small" id="tsend" ${can ? '' : 'disabled'}>보내기</button></div>
-        <button class="btn wide ${listening ? 'gold' : ''}" id="tmic" ${can ? '' : 'disabled'}>${listening ? '듣고 있어요… 말해 보세요' : '🎤 말로 대답하기'}</button>`;
+        <button class="btn wide ${listening ? 'gold' : ''}" id="tmic" ${can && !writing ? '' : 'disabled'}>${writing ? '✍️ 받아쓰는 중…' : listening ? '🔴 듣고 있어요 · 다 말하면 눌러요' : '🎤 말로 대답하기'}</button>`;
       const inp = foot.querySelector('#tin');
       foot.querySelector('#tsend').onclick = () => send(inp.value);
       inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) send(inp.value); };
       foot.querySelector('#tmic').onclick = mic;
     }
+    // 말로 대답: 직접 녹음 → AI가 받아씀 (아이폰 음성 인식은 두 번째부터 막혀서 안 씀)
+    // 한 번 누르면 녹음 시작, 말이 끝나고 조용해지면(또는 한 번 더 누르면) 멈춤
     function mic() {
-      if (listening || busy) return;
+      if (busy || writing) return;
+      if (recCtl) { recCtl.stop(); return; }
       GQ.speech.stop(); listening = true; paintFoot();
-      GQ.speech.listen([], (p) => { const i = foot.querySelector('#tin'); if (i) i.value = p; }, null, 9000).then(res => {
-        listening = false; paintFoot();
-        const i = foot.querySelector('#tin');
-        if (res.heard) { i.value = res.heard; toast('들은 문장이 맞으면 보내기를 눌러요'); }
-        else toast((res.error && /not|allowed|unavailable/.test(res.error) ? '마이크를 쓸 수 없어요. 글자로 대답해 주세요' : '잘 못 들었어요. 다시 말하거나 글자로 써 주세요') + (res.error ? ' (' + res.error + ')' : ''));
+      const ctl = recCtl = GQ.speech.record(12000);
+      ctl.done.then(r => {
+        recCtl = null; listening = false;
+        if (!r.spoke) { paintFoot(); toast('목소리가 안 들렸어요. 조금 더 크게 말해 보세요'); return; }
+        writing = true; paintFoot();
+        return GQ.ai.transcribe(r.wav, cur && cur.text).then(text => {
+          writing = false; paintFoot();
+          const i = foot.querySelector('#tin');
+          if (text) { i.value = text; toast('들은 문장이 맞으면 보내기를 눌러요'); }
+          else toast('잘 못 들었어요. 다시 말하거나 글자로 써 주세요');
+        });
+      }).catch(e => {
+        recCtl = null; listening = false; writing = false; paintFoot();
+        const m = String((e && (e.name || e.message)) || e);
+        toast(/NotAllowed|Permission|unavailable/i.test(m) ? '마이크를 쓸 수 없어요. 설정에서 마이크를 허용하거나 글자로 대답해 주세요' : (e && e.message && /AI|인터넷|한도/.test(e.message) ? e.message : '녹음이 안 됐어요. 다시 해 주세요 (' + m + ')'));
       });
     }
     function call(fn, onOk) {

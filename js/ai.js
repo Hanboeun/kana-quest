@@ -143,6 +143,25 @@
     voiceCache.set(text, p); p.catch(() => voiceCache.delete(text));
     return p;
   }
+  // ---- 받아쓰기: 녹음(WAV)을 AI가 듣고 일본어를 히라가나·가타카나로 적음 ----
+  const blobB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+  async function transcribe(wav, hint) {
+    const { aiM, ai } = await load();
+    const data = await blobB64(wav);
+    const prompt = '日本語を勉強中の韓国人がこの質問に答えています: 「' + (hint || '') + '」\n'
+      + '録音を聞いて、言った日本語をそのまま書き取ってください。ひらがなとカタカナだけ(漢字なし)、文節の間にだけ半角スペース(例: ふくろ は いりません / はい おねがいします。ます・ません・です は前の語にくっつける)。'
+      + '間違っていても直さず、聞こえたとおりに。韓国語で話していたら聞こえたとおりハングルで。何も聞こえなければ空。書き取った文だけを出力。';
+    let last;
+    for (const m of [MODELS[0], MODELS[1]]) {
+      try {
+        const model = aiM.getGenerativeModel(ai, { model: m.model, generationConfig: Object.assign({ temperature: 0 }, m.thinking ? { thinkingConfig: m.thinking } : {}) });
+        const r = await withTimeout(model.generateContent([{ inlineData: { data, mimeType: 'audio/wav' } }, prompt]), 12000);
+        return r.response.text().trim().replace(/^["「『]|["」』]$/g, '').trim();
+      } catch (e) { last = e; }
+    }
+    const err = new Error(friendly(last)); err.cause = last; throw err;
+  }
+
   // ---- 미리 준비: 홈 화면에 있는 동안 오늘의 대화 첫 질문과 그 목소리를 만들어 둠 → 누르면 바로 시작 ----
   const pre = new Map(); // topicId → Promise<{ sess, first }>
   function prefetch(topic) {
@@ -170,5 +189,5 @@
     return p ? p.catch(() => fresh()) : fresh();
     function fresh() { return session(topic).then(s => s.start().then(first => ({ sess: s, first }))); }
   }
-  GQ.ai = { session, load, voice, prewarm, begin, MODEL };
+  GQ.ai = { session, load, voice, transcribe, prewarm, begin, MODEL };
 })();
