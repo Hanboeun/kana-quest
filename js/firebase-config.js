@@ -9,5 +9,7 @@ GQ.firebaseConfig = {
 };
 // 앱 확인(Fraud Defense / reCAPTCHA Enterprise) 사이트 키 — 이것도 공개 값. 비어 있으면 앱 확인 없이 동작
 // AI 대화 목소리 중간 서버(Google Apps Script 웹 앱, voice-gas 폴더). 비어 있으면 Gemini 목소리만
-GQ.voiceUrl = "https://script.google.com/macros/s/AKfycbwK9b8I7aEIGZmRK4UieEAXEj8AF7qJt3UhT3ByaTnDKLJ8bbxPY-1L6eypkua9nagl/exec";
+// 빠른 목소리 중간 서버(Vercel Edge 도쿄, voice-vercel 폴더). 안 되면 위의 Apps Script로
+GQ.voiceFastUrl = "https://nihongo-voice.vercel.app/api/voice";
+GQ.voiceUrl ="https://script.google.com/macros/s/AKfycbwK9b8I7aEIGZmRK4UieEAXEj8AF7qJt3UhT3ByaTnDKLJ8bbxPY-1L6eypkua9nagl/exec";
 GQ.appCheckSiteKey ="6LfYWjYuAAAAAEiHrxtGzhjzT6p4QRqE8f2P4aqV";

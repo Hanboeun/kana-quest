@@ -117,6 +117,16 @@
   async function azureVoice(text) {
     const { check } = await load();
     const token = check ? await check() : '';
+    // 빠른 중간 서버(Vercel, 도쿄)가 있으면 먼저: mp3를 그대로 받음
+    if (GQ.voiceFastUrl) {
+      try {
+        const r = await withTimeout(fetch(GQ.voiceFastUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ text, token }) }), 8000);
+        if (r.ok && /audio/.test(r.headers.get('content-type') || '')) {
+          const blob = await r.blob();
+          if (blob.size > 500) return { blob };
+        }
+      } catch (e) {}
+    }
     const r = await withTimeout(fetch(GQ.voiceUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ text, token }) }), 15000);
     if (!r.ok) throw new Error('azure voice ' + r.status);
     const j = await r.json();
