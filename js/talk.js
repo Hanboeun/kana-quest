@@ -117,7 +117,7 @@
     if (/[㐀-鿿]/.test(s)) return '';
     // 낱말 단위로 (띄어쓰기·문장부호 기준). 문장부호는 한국식으로
     return s.replace(/[ぁ-ゖー]+/g, (w) => (w === 'は' ? '와' : w === 'へ' ? '에' : hangulWord(w)))
-      .replace(/。/g, '.').replace(/、/g, ', ').replace(/！/g, '!').replace(/？/g, '?').replace(/\s+/g, ' ').replace(/ ([.,!?])/g, '$1').trim();
+      .replace(/。/g, '.').replace(/、/g, ', ').replace(/！/g, '!').replace(/？/g, '?').replace(/\s+/g, ' ').replace(/ ([.,!?])/g, '$1').replace(/([.,!?])(?=[^\s.,!?])/g, '$1 ').trim();
   }
 
   const TURNS = 5;
