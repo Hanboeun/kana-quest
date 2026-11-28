@@ -366,9 +366,11 @@
       const C = window.AudioContext || window.webkitAudioContext;
       const ctx = new C();
       const resumed = ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : null;
+      // 아이폰: 소리 모드가 'playback'(음악 재생 전용)이면 마이크를 못 씀(InvalidStateError) → 녹음 가능 모드로 바꾸고 시작
+      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
       let stream;
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
-      catch (e) { ctx.close().catch(() => {}); throw e; }
+      catch (e) { ctx.close().catch(() => {}); micSession(navigator, false); throw e; }
       if (resumed) await resumed;
       if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
       const src = ctx.createMediaStreamSource(stream);
@@ -425,7 +427,8 @@
       let heard = '', settled = false;
       // 틀어 둔 소리(대화 목소리·깨우기용 무음)가 있으면 멈추고 듣기 시작 (겹치면 아이폰 인식이 안 됨)
       try { if (mediaEl && !mediaEl.paused) mediaEl.pause(); } catch (e) {}
-      // (듣기 시작하는 순간 소리 모드를 바꾸면 아이폰이 인식을 'aborted'로 취소함 → 시작할 땐 건드리지 않음)
+      // 아이폰: 'playback'(음악 재생 전용) 모드에선 마이크를 못 씀 → 녹음 가능 모드로 바꾸고 시작 (글자 레슨 말하기)
+      try { if (navigator.audioSession && navigator.audioSession.type !== 'play-and-record') navigator.audioSession.type = 'play-and-record'; } catch (e) {}
       const done = (h, err) => {
         if (settled) return; settled = true;
         micSession(navigator, false); setTimeout(() => micSession(navigator, false), 400); // 인식이 완전히 끝난 뒤 한 번 더
