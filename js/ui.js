@@ -2,7 +2,7 @@
 (function () {
   const D = GQ.data;
   const SCRIPT_BASE = document.currentScript && document.currentScript.src;
-  const APP_VERSION = '39';
+  const APP_VERSION = '40';
   const HOME_URL = 'https://nihongo-league.web.app/'; // 앱 주소 (예전: hanboeun.github.io/kana-quest)
   const OLD_HOST = location.hostname === 'hanboeun.github.io';
   const app = document.getElementById('app');
@@ -232,19 +232,28 @@
       sheet(`<h2>대화를 그만할까요?</h2><p class="sub">지금까지 한 대답은 XP에 들어가지 않아요.</p><div class="actions"><button class="btn ghost" data-close>계속하기</button><button class="btn" id="tq">그만하기</button></div>`,
         (el, close) => { el.querySelector('#tq').onclick = () => { close(); quit(); }; });
     };
-    const say = (t) => { if (t && state.settings.sound) GQ.speech.say(t); };
+    // AI 목소리로 읽기. 못 받아오면(무료 한도 등) 그때만 기본 목소리로
+    let voiceWarned = false;
+    const say = (t) => {
+      if (!t || !state.settings.sound) return;
+      GQ.speech.playPcmLater(GQ.ai.voice(t)).catch(() => {
+        if (!voiceWarned) { voiceWarned = true; toast('AI 목소리를 못 불러와서 기본 목소리로 읽어요'); }
+        GQ.speech.say(t, { raw: true });
+      });
+    };
     function paint() {
       root.querySelector('.bar i').style.width = Math.round(grades.length / T * 100) + '%';
       chat.innerHTML = log.map((m, i) => m.who === 'ai'
         ? `<div class="bub ai"><div class="who">${topic.emoji}</div><div class="btxt"><p class="ja kana">${esc(m.text)}</p>
             <div class="bact"><button class="mini" data-say="${i}">🔊 듣기</button>${m.ko || m.sample ? `<button class="mini" data-hint="${i}">${m.open ? '힌트 닫기' : '💡 힌트'}</button>` : ''}</div>
-            ${m.open ? `<div class="hint">${m.ko ? `<p>뜻: ${esc(m.ko)}</p>` : ''}${m.sample ? `<p>대답 예시: <span class="kana">${esc(m.sample)}</span>${m.sampleKo ? ` <span class="sub">(${esc(m.sampleKo)})</span>` : ''}</p>` : ''}</div>` : ''}</div></div>`
+            ${m.open ? `<div class="hint">${m.read ? `<p>읽기: <b>${esc(m.read)}</b></p>` : ''}${m.ko ? `<p>뜻: ${esc(m.ko)}</p>` : ''}${m.sample ? `<p class="hint-ex">대답 예시: <span class="kana">${esc(m.sample)}</span> <button class="mini" data-ex="${i}">🔊</button>${m.sampleRead ? `<br><span class="read">읽기: <b>${esc(m.sampleRead)}</b></span>` : ''}${m.sampleKo ? `<br><span class="sub">뜻: ${esc(m.sampleKo)}</span>` : ''}</p>` : ''}</div>` : ''}</div></div>`
         : `<div class="bub me"><div class="btxt"><p class="ja kana">${esc(m.text)}</p>${m.r ? `<div class="grade g-${m.r.grade}"><b>${GQ.talk.GRADE_MARK[m.r.grade]} ${({ perfect: '완벽해요!', ok: '잘 통해요', close: '뜻은 비슷해요', wrong: '다시 해봐요' })[m.r.grade]}</b> <span>+${GQ.talk.xpFor(m.r.grade)} XP</span>
             ${m.r.fixed && m.r.fixed.replace(/[\s。、！？!?]/g, '') !== m.text.replace(/[\s。、！？!?]/g, '') ? `<p>고친 문장: <span class="kana">${esc(m.r.fixed)}</span> <button class="mini" data-fix="${i}">🔊</button></p>` : ''}
             ${m.r.tip ? `<p class="tip">💬 ${esc(m.r.tip)}</p>` : ''}</div>` : ''}</div></div>`).join('')
         + (busy ? '<div class="bub ai"><div class="who">' + topic.emoji + '</div><div class="btxt"><p class="typing"><i></i><i></i><i></i></p></div></div>' : '')
         + (retry ? `<div class="talk-err"><p>${esc(retry.msg)}</p><button class="btn small" id="again">다시 시도</button></div>` : '');
       chat.querySelectorAll('[data-say]').forEach(b => b.onclick = () => say(log[+b.dataset.say].text));
+      chat.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => say(log[+b.dataset.ex].sample));
       chat.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => say(log[+b.dataset.fix].r.fixed));
       chat.querySelectorAll('[data-hint]').forEach(b => b.onclick = () => { const m = log[+b.dataset.hint]; m.open = !m.open; paint(); });
       const ag = chat.querySelector('#again'); if (ag) ag.onclick = () => { const f = retry.fn; retry = null; f(); };
@@ -277,7 +286,7 @@
       fn().then(r => { busy = false; onOk(r); }, e => { busy = false; retry = { msg: e.message, fn: () => call(fn, onOk) }; paint(); });
     }
     function askNext(r) {
-      cur = { text: r.next, ko: r.nextKo, sample: r.sample, sampleKo: r.sampleKo };
+      cur = { text: r.next, ko: r.nextKo, read: GQ.talk.hangul(r.next) || r.nextRead, sample: r.sample, sampleKo: r.sampleKo, sampleRead: GQ.talk.hangul(r.sample) || r.sampleRead };
       log.push(Object.assign({ who: 'ai' }, cur)); paint(); say(r.next);
     }
     function send(text) {

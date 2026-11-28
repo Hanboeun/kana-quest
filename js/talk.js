@@ -72,9 +72,52 @@
     o = o && typeof o === 'object' ? o : {};
     return {
       grade: XP[o.grade] ? o.grade : 'close',
-      fixed: str(o.fixed), tip: str(o.tip), next: str(o.next), nextKo: str(o.nextKo),
-      sample: str(o.sample), sampleKo: str(o.sampleKo),
+      fixed: str(o.fixed), tip: str(o.tip), next: str(o.next), nextKo: str(o.nextKo), nextRead: str(o.nextRead),
+      sample: str(o.sample), sampleKo: str(o.sampleKo), sampleRead: str(o.sampleRead),
     };
+  }
+
+  // ---- 일본어 발음을 한글로 (힌트용). 히라가나·가타카나만 있는 문장만, 한자가 있으면 '' ----
+  const ONE = {};
+  ('あ아い이う우え에お오か카き키く쿠け케こ코が가ぎ기ぐ구げ게ご고さ사し시す스せ세そ소ざ자じ지ず즈ぜ제ぞ조' +
+   'た타ち치つ츠て테と토だ다ぢ지づ즈で데ど도な나に니ぬ누ね네の노は하ひ히ふ후へ헤ほ호ば바び비ぶ부べ베ぼ보' +
+   'ぱ파ぴ피ぷ푸ぺ페ぽ포ま마み미む무め메も모や야ゆ유よ요ら라り리る루れ레ろ로わ와を오ゔ부' +
+   'ぁ아ぃ이ぅ우ぇ에ぉ오ゃ야ゅ유ょ요ゎ와').replace(/(.)(.)/g, (_, k, h) => { ONE[k] = h; return ''; });
+  const TWO = {};
+  ('きゃ캬きゅ큐きょ쿄ぎゃ갸ぎゅ규ぎょ교しゃ샤しゅ슈しょ쇼じゃ자じゅ주じょ조ちゃ차ちゅ추ちょ초' +
+   'にゃ냐にゅ뉴にょ뇨ひゃ햐ひゅ휴ひょ효びゃ뱌びゅ뷰びょ뵤ぴゃ퍄ぴゅ퓨ぴょ표みゃ먀みゅ뮤みょ묘りゃ랴りゅ류りょ료' +
+   'ふぁ화ふぃ피ふぇ페ふぉ포ふゅ퓨てぃ티でぃ디とぅ투どぅ두ちぇ체しぇ셰じぇ제うぃ위うぇ웨うぉ워いぇ예' +
+   'ゔぁ바ゔぃ비ゔぇ베ゔぉ보つぁ차つぃ치つぇ체つぉ초くぁ콰ぐぁ과').replace(/(..)(.)/g, (_, k, h) => { TWO[k] = h; return ''; });
+  const VOWEL_O = /[오코고소조토도노호보포모요로쿄교쇼조초뇨효뵤표묘료]$/, VOWEL_U = /[우쿠구스즈츠즈누후부푸무유루큐규슈주추뉴휴뷰퓨뮤류]$/;
+  // 받침 붙이기 (ㄴ=4, ㅅ=19)
+  function addFinal(s, f) {
+    const c = s.charCodeAt(s.length - 1);
+    if (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 === 0) return s.slice(0, -1) + String.fromCharCode(c + f);
+    return s + (f === 4 ? 'ㄴ' : 'ㅅ');
+  }
+  function hangulWord(w) {
+    let out = '', small = false;
+    for (let i = 0; i < w.length; i++) {
+      const c = w[i], two = TWO[c + (w[i + 1] || '')];
+      if (c === 'っ') { small = true; continue; }
+      if (small) { small = false; if (out && c !== 'ー') out = addFinal(out, 19); }
+      if (two) { out += two; i++; continue; }
+      if (c === 'ん') { out = out ? addFinal(out, 4) : '응'; continue; }
+      if (c === 'ー') { out += '-'; continue; }
+      // 오/우 뒤의 う는 길게 (おう→오-, くう→쿠-)
+      if (c === 'う' && i > 0 && (VOWEL_O.test(out) || VOWEL_U.test(out))) { out += '-'; continue; }
+      // 낱말 끝의 は·へ는 조사로 보고 와·에
+      if (i === w.length - 1 && i > 0 && (c === 'は' || c === 'へ')) { out += c === 'は' ? '와' : '에'; continue; }
+      out += ONE[c] || c;
+    }
+    return out;
+  }
+  function hangul(text) {
+    const s = String(text || '').normalize('NFKC').replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+    if (/[㐀-鿿]/.test(s)) return '';
+    // 낱말 단위로 (띄어쓰기·문장부호 기준). 문장부호는 한국식으로
+    return s.replace(/[ぁ-ゖー]+/g, (w) => (w === 'は' ? '와' : w === 'へ' ? '에' : hangulWord(w)))
+      .replace(/。/g, '.').replace(/、/g, ', ').replace(/！/g, '!').replace(/？/g, '?').replace(/\s+/g, ' ').replace(/ ([.,!?])/g, '$1').trim();
   }
 
   const TURNS = 5;
@@ -90,8 +133,9 @@
       '- fixed: 学習者の答えを自然な日本語に直した文(ひらがな・カタカナだけ)。正しければそのまま。',
       '- tip: 韓国語で一文、やさしく具体的に(どこがどう違うか)。完璧ならほめる。',
       '- nextKo: nextの韓国語訳。sample: nextへの答えの例(ひらがな・カタカナ、短く)。sampleKo: その韓国語訳。',
+      '- nextRead・sampleRead: nextとsampleの日本語の発音をハングルで書いたもの(意味ではなく音)。単語の区切りはスペース、長音は「-」、っは次の子音のパッチム(ㅅ)、んは「ㄴ」パッチム。例: いらっしゃいませ→이랏샤이마세、ラーメン を ください→라-멘 오 쿠다사이、おちゃ→오챠、きって→킷테。',
     ].join('\n');
   }
 
-  GQ.talk = { TOPICS, byId, daily, xpFor, finish, doneToday, cleanTurn, systemFor, TURNS, GRADE_MARK };
+  GQ.talk = { hangul, TOPICS, byId, daily, xpFor, finish, doneToday, cleanTurn, systemFor, TURNS, GRADE_MARK };
 })();

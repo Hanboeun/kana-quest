@@ -209,6 +209,29 @@
     }));
   }
 
+  // 만들어지는 중인 소리(Promise<{pcm:Int16Array, rate}>)를 받아 오면 바로 재생.
+  // 기다리는 사이 다른 소리나 화면 이동(stop)이 있으면 재생 안 함.
+  // Web Audio로 틀어서 무음 스위치를 켜도 들리고, 아이폰 기본 음성처럼 중간에 끊기지 않음
+  function playPcmLater(promise) {
+    stop();
+    const my = token;
+    return Promise.resolve(promise).then(({ pcm, rate }) => {
+      if (my !== token) return;
+      // 마이크를 쓰고 나면 아이폰이 '통화용' 소리로 바뀌어 있을 수 있어 매번 '음악 재생'으로 되돌림
+      if (!playbackSession(navigator) && /iPhone|iPad|iPod/.test(navigator.userAgent)) silentLoop();
+      const ctx = audioCtx(); if (!ctx) throw new Error('no audio');
+      if (ctx.state === 'suspended') ctx.resume();
+      const buf = ctx.createBuffer(1, pcm.length, rate), d = buf.getChannelData(0);
+      for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
+      return new Promise(res => {
+        prepBuf(buf);
+        const t = buf.__trim, s = startSource(ctx, buf, 0, t.start, t.end - t.start, false);
+        const prevEnd = s.onended; s.onended = () => { prevEnd(); res(); };
+        setTimeout(res, (t.end - t.start) * 1000 + 500);
+      });
+    }, (e) => { if (my !== token) return; throw e; }); // 이미 다른 소리로 넘어갔으면 실패도 조용히
+  }
+
   let pendingT = null, join = false;
   // 녹음 없는 단어를 글자 녹음 이어 붙이기로 읽을지 (기본: 끔 → 기계 음성)
   function setJoin(v) { join = !!v; }
@@ -345,5 +368,5 @@
     } catch (e) { out('예외: ' + e.message); }
   }
   function voices() { return window.speechSynthesis ? (speechSynthesis.getVoices() || []) : []; }
-  GQ.speech = { setAiClips, setVoice, envelopeFor, STOP_FADE, playbackSession, setJoin, setWordClips, wordClipKeys, sourceFor, stop, _activeCount: () => active.size, wordPlan, trimBounds, diagnoseClip, setClips, clipKeys, clipFor, preload, chooseVoice, setPreferred, spoken, diagnose, voices, currentVoice: () => voice, capsOf, matchHeard, init, caps, unlock, say, listen, isBroken: () => asrBroken };
+  GQ.speech = { playPcmLater, setAiClips, setVoice, envelopeFor, STOP_FADE, playbackSession, setJoin, setWordClips, wordClipKeys, sourceFor, stop, _activeCount: () => active.size, wordPlan, trimBounds, diagnoseClip, setClips, clipKeys, clipFor, preload, chooseVoice, setPreferred, spoken, diagnose, voices, currentVoice: () => voice, capsOf, matchHeard, init, caps, unlock, say, listen, isBroken: () => asrBroken };
 })();

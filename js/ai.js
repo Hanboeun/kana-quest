@@ -15,16 +15,16 @@
     modP = (async () => {
       const appM = await import(base + 'firebase-app.js');
       const aiM = await import(base + 'firebase-ai.js');
-      let app = appM.getApps().find(a => a.name === 'talk');
-      if (!app) {
-        app = appM.initializeApp(GQ.firebaseConfig, 'talk');
-        // 앱 확인: 이 사이트에서 온 요청이라는 증명(Fraud Defense = reCAPTCHA Enterprise, 화면엔 안 보임). 2027-01-21부터 필수
-        if (GQ.appCheckSiteKey) {
-          const acM = await import(base + 'firebase-app-check.js');
-          acM.initializeAppCheck(app, { provider: new acM.ReCaptchaEnterpriseProvider(GQ.appCheckSiteKey), isTokenAutoRefreshEnabled: true });
-        }
+      const app = appM.getApps().find(a => a.name === 'talk') || appM.initializeApp(GQ.firebaseConfig, 'talk');
+      // 앱 확인: 이 사이트에서 온 요청이라는 증명(Fraud Defense = reCAPTCHA Enterprise, 화면엔 안 보임).
+      // 2027-01-21부터 필수, AI 목소리 모델은 지금도 필수
+      let check = null;
+      if (GQ.appCheckSiteKey) {
+        const acM = await import(base + 'firebase-app-check.js');
+        const inst = acM.initializeAppCheck(app, { provider: new acM.ReCaptchaEnterpriseProvider(GQ.appCheckSiteKey), isTokenAutoRefreshEnabled: true });
+        check = () => acM.getToken(inst).then(t => t.token);
       }
-      return { aiM, ai: aiM.getAI(app, { backend: new aiM.GoogleAIBackend() }) };
+      return { aiM, check, ai: aiM.getAI(app, { backend: new aiM.GoogleAIBackend() }) };
     })().catch(e => { modP = null; throw e; });
     return modP;
   }
@@ -44,7 +44,8 @@
     const S = aiM.Schema;
     const schema = S.object({ properties: {
       grade: S.enumString({ enum: ['perfect', 'ok', 'close', 'wrong'] }),
-      fixed: S.string(), tip: S.string(), next: S.string(), nextKo: S.string(), sample: S.string(), sampleKo: S.string(),
+      fixed: S.string(), tip: S.string(), next: S.string(), nextKo: S.string(), nextRead: S.string(),
+      sample: S.string(), sampleKo: S.string(), sampleRead: S.string(),
     } });
     const makeChat = (m, history) => aiM.getGenerativeModel(ai, {
       model: m.model, systemInstruction: GQ.talk.systemFor(topic),
@@ -83,5 +84,42 @@
       get turn() { return turn; },
     };
   }
-  GQ.ai = { session, load, MODEL };
+  // ---- AI 목소리: Gemini 음성 모델로 문장을 읽은 소리(24kHz 16비트 PCM)를 받아옴 ----
+  // 무료 한도가 작아서(모델마다 분·하루 몇 번) 두 모델을 번갈아 쓰고, 같은 문장은 다시 안 만듦
+  const VOICE_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
+  const VOICE_NAME = 'Kore';
+  const voiceCache = new Map();
+  async function voiceOnce(model, text) {
+    const { check } = await load();
+    const c = GQ.firebaseConfig;
+    const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': c.apiKey };
+    if (check) headers['X-Firebase-AppCheck'] = await check();
+    const r = await withTimeout(fetch('https://firebasevertexai.googleapis.com/v1beta/projects/' + c.projectId + '/models/' + model + ':generateContent', {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'Read this Japanese aloud slowly and clearly, in a warm friendly voice: ' + text }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE_NAME } } } },
+      }),
+    }), 20000);
+    if (!r.ok) throw new Error('voice ' + r.status);
+    const j = await r.json();
+    const part = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+    const d = part.find(p => p.inlineData) ; if (!d) throw new Error('voice empty');
+    const rate = +((d.inlineData.mimeType || '').match(/rate=(\d+)/) || [])[1] || 24000;
+    const bin = atob(d.inlineData.data), pcm = new Int16Array(bin.length >> 1);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = (bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8)) << 16 >> 16;
+    return { pcm, rate };
+  }
+  let voiceTurn = 0;
+  function voice(text) {
+    text = String(text || '').trim();
+    if (!text) return Promise.reject(new Error('empty'));
+    if (voiceCache.has(text)) return voiceCache.get(text);
+    const first = voiceTurn++ % VOICE_MODELS.length; // 한 모델 한도를 아끼려고 번갈아
+    const order = [VOICE_MODELS[first], VOICE_MODELS[1 - first]];
+    const p = voiceOnce(order[0], text).catch(() => voiceOnce(order[1], text));
+    voiceCache.set(text, p); p.catch(() => voiceCache.delete(text));
+    return p;
+  }
+  GQ.ai = { session, load, voice, MODEL };
 })();
