@@ -52,16 +52,21 @@
     }).startChat({ history: history || [] });
     let mi = 0, chat = makeChat(MODELS[0]);
     let turn = 0;
+    // 성공한 주고받기만 직접 기록 (chat.getHistory()는 느린 요청이 끝날 때까지 기다려서 못 씀)
+    const history = [];
     async function send(text) {
       try {
         // 다음 모델이 남아 있으면 8초만 기다리고 넘어감(느린 날 대비), 마지막 모델은 20초
         const r = await withTimeout(chat.sendMessage(text), mi + 1 < MODELS.length ? 8000 : 20000);
-        return GQ.talk.cleanTurn(JSON.parse(r.response.text()));
+        const raw = r.response.text();
+        const out = GQ.talk.cleanTurn(JSON.parse(raw));
+        history.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: raw }] });
+        return out;
       } catch (e) {
         // 첫 모델이 늦거나 안 되면, 지금까지 대화를 그대로 들고 다음 모델로 바꿔서 한 번 더
-        // (1분 한도 429도 모델마다 따로라 바꾸면 이어짐)
+        // (1분 한도 429도 모델마다 따로라 바꾸면 이어짐). 바꾼 뒤엔 그 판 끝까지 그 모델로
         if (mi + 1 < MODELS.length && !/App Check|\[40[13] /i.test(String(e && e.message))) {
-          const h = await chat.getHistory().catch(() => []); mi++; chat = makeChat(MODELS[mi], h);
+          mi++; chat = makeChat(MODELS[mi], history.slice());
           return send(text);
         }
         const err = new Error(friendly(e)); err.cause = e; throw err;
